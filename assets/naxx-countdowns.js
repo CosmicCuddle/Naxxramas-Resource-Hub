@@ -14,15 +14,22 @@
     honor: { anchorYear: 2026, anchorMonth: 10, anchorDay: 7, hour: 6, minute: 0, everyDays: 14 },
     raids: [
       { mapId: 409, name: "Molten Core", mode: "40", resetAt: 1792123200, periodDays: 7 },
-      { mapId: 249, name: "Onyxia's Lair", mode: "10/25", resetAt: 1792123200, periodDays: 7 },
+      // IP maps the Vanilla 40-player Onyxia to difficulty 2 (10H wrapper).
+      // Owner confirmed this one next reset from acore_characters.instance_reset
+      // on 6 Dec 2026. Its subsequent cadence is not verified from live DBC;
+      // do not assume the Wrath seven-day cycle or Classic five-day default.
+      { mapId: 249, difficulty: 2, name: "Onyxia's Lair (Level 60)", mode: "40",
+        confirmedResetAt: 1796702400,
+        confirmedServerTime: "Tuesday 8 December 2026, 05:00 server time" },
       { mapId: 469, name: "Blackwing Lair", mode: "40", resetAt: 1792123200, periodDays: 7 },
       { mapId: 309, name: "Zul'Gurub", mode: "20", resetAt: 1791864000, periodDays: 3 },
       { mapId: 509, name: "Ruins of Ahn'Qiraj", mode: "20", resetAt: 1791864000, periodDays: 3 },
       { mapId: 531, name: "Temple of Ahn'Qiraj", mode: "40", resetAt: 1792123200, periodDays: 7 },
       { mapId: 533, name: "Naxxramas", mode: "10/25", resetAt: 1792123200, periodDays: 7 }
     ],
-    // SQL difficulty 2 rows for maps 249/533 are not defined in the uploaded
-    // MapDifficulty.dbc; do not invent their reset cycles or display them.
+    // Only map 249 difficulty 2 is shown here, based on the owner's fresh SQL
+    // and explicit confirmation. No period is inferred from one reset timestamp.
+    // Map 533 difficulty 2 remains unverified and is not shown.
     elementalInvasion: { day: 1, hour: 0, minute: 0, durationDays: 5 },
     // Original AzerothCore game_event schedule. All times are server-local.
     // 'occurence' and 'length' are measured in MINUTES. End dates cap recurrence.
@@ -119,6 +126,12 @@
   // multiplied by Rate.InstanceResetTime. The owner's configured rate is 1.
   // Unix epoch anchors remain independent of the visitor's local timezone.
   function nextRaidReset(raid, now) {
+    // A one-time confirmed reset can be displayed without guessing a cycle.
+    // After it passes, stop rather than repeat a possibly wrong interval.
+    if (Number.isFinite(raid.confirmedResetAt)) {
+      var verifiedAt = raid.confirmedResetAt * 1000;
+      return verifiedAt > now.getTime() ? new Date(verifiedAt) : null;
+    }
     var anchor = raid.resetAt * 1000;
     var period = raid.periodDays * 86400000;
     if (!(period > 0) || !Number.isFinite(anchor)) return null;
@@ -270,7 +283,7 @@
       '<div><div class="nc-card-label">Confirmed Server Lockouts</div>' +
       '<h3 class="nc-card-title">Vanilla Raid Resets</h3></div></div>' +
       '<div class="nc-raid-list" role="list" aria-label="Raid reset countdowns"></div>' +
-      '<p class="nc-raid-hint">Scroll for all seven raids · 06:00 server time</p>';
+      '<p class="nc-raid-hint">Scroll for all seven raids · confirmed reset times in row details</p>';
     var list = card.querySelector(".nc-raid-list");
     schedule.raids.forEach(function (raid) {
       var row = document.createElement("div");
@@ -285,7 +298,10 @@
       countdown.textContent = "—";
       row.appendChild(name);
       row.appendChild(countdown);
-      row.title = raid.name + " (" + raid.mode + "-player map): every " + raid.periodDays + " days";
+      row.title = raid.confirmedResetAt
+        ? raid.name + " (" + raid.mode + "-player Vanilla raid). Confirmed next reset: " +
+          raid.confirmedServerTime + "; following cycle awaiting verification."
+        : raid.name + " (" + raid.mode + "-player map): every " + raid.periodDays + " days";
       list.appendChild(row);
     });
     return card;
@@ -297,12 +313,22 @@
       var date = nextRaidReset(raid, now);
       var row = rows[index];
       if (!row) return;
-      var nextText = date ? raidRemainingText(date, now) : "Unknown";
+      var oneTime = Number.isFinite(raid.confirmedResetAt);
+      var nextText = date ? raidRemainingText(date, now)
+        : oneTime ? "Awaiting next confirmed reset" : "Unknown";
       row.querySelector(".nc-raid-remaining").textContent = nextText;
-      row.title = raid.name + " (" + raid.mode + "-player, every " +
-        raid.periodDays + " days). Next reset: " +
-        (date ? labelFormatter.format(date) + " server time" : "Unavailable");
-      row.setAttribute("aria-label", raid.name + ": " + nextText + " until reset");
+      row.title = oneTime
+        ? raid.name + " (" + raid.mode + "-player Vanilla raid). " +
+          (date ? "Next confirmed reset: " + raid.confirmedServerTime
+            : "Next reset not yet confirmed after " + raid.confirmedServerTime) +
+          ". Recurring period not verified."
+        : raid.name + " (" + raid.mode + "-player, every " +
+          raid.periodDays + " days). Next reset: " +
+          (date ? labelFormatter.format(date) + " server time" : "Unavailable");
+      row.setAttribute("aria-label", oneTime
+        ? raid.name + ": " + nextText +
+          (date ? " until confirmed reset on " + raid.confirmedServerTime : "")
+        : raid.name + ": " + nextText + " until reset");
     });
   }
 
@@ -330,7 +356,7 @@
       '<div class="nc-heading-rule" aria-hidden="true"></div>' +
       '<div class="nc-grid" aria-label="Major server events"></div>' +
       '<div class="nc-mini-grid" aria-label="Recurring realm events"></div>' +
-      '<p class="nc-footer">Countdowns use configured server time (UTC+02:00). Raid resets follow the 10 October server database snapshot and supplied DBC durations; server setting changes require an update. Elemental Invasions run from the 1st through the 5th of each month.</p>';
+      '<p class="nc-footer">Calendar events use configured server time (UTC+02:00). Raid countdowns use server-record reset timestamps. Level-60 Onyxia uses its owner-confirmed 8 December reset; its later cycle needs checking. Other raid resets retain the October database and DBC reference. Elemental Invasions run from the 1st through the 5th of each month.</p>';
     var grid = section.querySelector(".nc-grid");
     grid.appendChild(makeCard("honor", "H", "Fortnightly Cycle", "Honor Reset"));
     grid.appendChild(makeRaidCard());
