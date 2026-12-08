@@ -14,21 +14,21 @@
     honor: { anchorYear: 2026, anchorMonth: 10, anchorDay: 7, hour: 6, minute: 0, everyDays: 14 },
     raids: [
       { mapId: 409, name: "Molten Core", mode: "40", resetAt: 1792123200, periodDays: 7 },
-      // IP maps the Vanilla 40-player Onyxia to difficulty 2 (10H wrapper).
-      // Owner confirmed this one next reset from acore_characters.instance_reset
-      // on 6 Dec 2026. Its subsequent cadence is not verified from live DBC;
-      // do not assume the Wrath seven-day cycle or Classic five-day default.
-      { mapId: 249, difficulty: 2, name: "Onyxia's Lair (Level 60)", mode: "40",
-        confirmedResetAt: 1796702400,
-        confirmedServerTime: "Tuesday 8 December 2026, 05:00 server time" },
+      // Vanilla 40-player Onyxia is IP difficulty 2 (10H wrapper), NOT Wrath.
+      // Two independent owner-supplied acore_characters.instance_reset readings:
+      // 8 Dec 2026 05:00 local = 1796702400 and
+      // 15 Dec 2026 05:00 local = 1797307200 (exactly seven days apart).
+      // Seven-day cadence is OBSERVED, not yet verified via installed DBC.
+      { mapId: 249, difficulty: 2, name: "Onyxia's Lair (Level 60)",
+        mode: "40", resetAt: 1796702400, periodDays: 7 },
       { mapId: 469, name: "Blackwing Lair", mode: "40", resetAt: 1792123200, periodDays: 7 },
       { mapId: 309, name: "Zul'Gurub", mode: "20", resetAt: 1791864000, periodDays: 3 },
       { mapId: 509, name: "Ruins of Ahn'Qiraj", mode: "20", resetAt: 1791864000, periodDays: 3 },
       { mapId: 531, name: "Temple of Ahn'Qiraj", mode: "40", resetAt: 1792123200, periodDays: 7 },
       { mapId: 533, name: "Naxxramas", mode: "10/25", resetAt: 1792123200, periodDays: 7 }
     ],
-    // Only map 249 difficulty 2 is shown here, based on the owner's fresh SQL
-    // and explicit confirmation. No period is inferred from one reset timestamp.
+    // Map 249 difficulty 2 has an observed weekly cadence across two SQL reads;
+    // this does not assert the installed MapDifficulty DBC reset interval.
     // Map 533 difficulty 2 remains unverified and is not shown.
     elementalInvasion: { day: 1, hour: 0, minute: 0, durationDays: 5 },
     // Original AzerothCore game_event schedule. All times are server-local.
@@ -65,6 +65,19 @@
     timeZone: ZONE, weekday: "long", day: "numeric", month: "long",
     year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
   });
+  // Two observed Onyxia reset records are 04:00 UTC / 05:00 database-local
+  // in December. The October site snapshot used 04:00 UTC / 06:00 local.
+  // Europe/Berlin (CET/CEST) matches both; apply only to Onyxia's tooltip
+  // until the site's global server time zone is independently confirmed.
+  var onyxiaServerFormatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long",
+    year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  });
+
+  function raidResetLabel(raid, date) {
+    return (raid.mapId === 249 && raid.difficulty === 2
+      ? onyxiaServerFormatter : labelFormatter).format(date);
+  }
 
   function serverParts(date) {
     var p = {};
@@ -126,12 +139,6 @@
   // multiplied by Rate.InstanceResetTime. The owner's configured rate is 1.
   // Unix epoch anchors remain independent of the visitor's local timezone.
   function nextRaidReset(raid, now) {
-    // A one-time confirmed reset can be displayed without guessing a cycle.
-    // After it passes, stop rather than repeat a possibly wrong interval.
-    if (Number.isFinite(raid.confirmedResetAt)) {
-      var verifiedAt = raid.confirmedResetAt * 1000;
-      return verifiedAt > now.getTime() ? new Date(verifiedAt) : null;
-    }
     var anchor = raid.resetAt * 1000;
     var period = raid.periodDays * 86400000;
     if (!(period > 0) || !Number.isFinite(anchor)) return null;
@@ -298,10 +305,9 @@
       countdown.textContent = "—";
       row.appendChild(name);
       row.appendChild(countdown);
-      row.title = raid.confirmedResetAt
-        ? raid.name + " (" + raid.mode + "-player Vanilla raid). Confirmed next reset: " +
-          raid.confirmedServerTime + "; following cycle awaiting verification."
-        : raid.name + " (" + raid.mode + "-player map): every " + raid.periodDays + " days";
+      row.title = raid.name + " (" + raid.mode + "-player Vanilla raid): every " +
+        raid.periodDays + " days" +
+        (raid.mapId === 249 ? " (observed from two server reset readings)" : "");
       list.appendChild(row);
     });
     return card;
@@ -313,22 +319,13 @@
       var date = nextRaidReset(raid, now);
       var row = rows[index];
       if (!row) return;
-      var oneTime = Number.isFinite(raid.confirmedResetAt);
-      var nextText = date ? raidRemainingText(date, now)
-        : oneTime ? "Awaiting next confirmed reset" : "Unknown";
+      var nextText = date ? raidRemainingText(date, now) : "Unknown";
       row.querySelector(".nc-raid-remaining").textContent = nextText;
-      row.title = oneTime
-        ? raid.name + " (" + raid.mode + "-player Vanilla raid). " +
-          (date ? "Next confirmed reset: " + raid.confirmedServerTime
-            : "Next reset not yet confirmed after " + raid.confirmedServerTime) +
-          ". Recurring period not verified."
-        : raid.name + " (" + raid.mode + "-player, every " +
-          raid.periodDays + " days). Next reset: " +
-          (date ? labelFormatter.format(date) + " server time" : "Unavailable");
-      row.setAttribute("aria-label", oneTime
-        ? raid.name + ": " + nextText +
-          (date ? " until confirmed reset on " + raid.confirmedServerTime : "")
-        : raid.name + ": " + nextText + " until reset");
+      row.title = raid.name + " (" + raid.mode + "-player, every " +
+        raid.periodDays + " days). Next reset: " +
+        (date ? raidResetLabel(raid, date) + " server time" : "Unavailable") +
+        (raid.mapId === 249 ? ". Weekly interval observed from two server records." : "");
+      row.setAttribute("aria-label", raid.name + ": " + nextText + " until reset");
     });
   }
 
@@ -356,7 +353,7 @@
       '<div class="nc-heading-rule" aria-hidden="true"></div>' +
       '<div class="nc-grid" aria-label="Major server events"></div>' +
       '<div class="nc-mini-grid" aria-label="Recurring realm events"></div>' +
-      '<p class="nc-footer">Calendar events use configured server time (UTC+02:00). Raid countdowns use server-record reset timestamps. Level-60 Onyxia uses its owner-confirmed 8 December reset; its later cycle needs checking. Other raid resets retain the October database and DBC reference. Elemental Invasions run from the 1st through the 5th of each month.</p>';
+      '<p class="nc-footer">Calendar events use configured server time (UTC+02:00). Raid countdowns use server-record reset timestamps. Level-60 Onyxia uses the owner-observed 7-day interval (8 and 15 December records); confirm the installed DBC before treating that cadence as permanent. Other raid resets retain the October database and DBC reference. Elemental Invasions run from the 1st through the 5th of each month.</p>';
     var grid = section.querySelector(".nc-grid");
     grid.appendChild(makeCard("honor", "H", "Fortnightly Cycle", "Honor Reset"));
     grid.appendChild(makeRaidCard());
