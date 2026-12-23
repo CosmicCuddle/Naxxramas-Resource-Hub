@@ -10,7 +10,7 @@ permissions:
 jobs:
   archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,6 +22,8 @@ jobs:
       - run: node --check tools/website-revamp/audit-baseline.cjs
       - run: node --check tools/website-revamp/benchmark.cjs
       - run: node --test tools/website-revamp/audit-baseline.test.cjs
+      - name: Disposable baseline restore rehearsal
+        run: bash tools/website-revamp/rehearse-restore.sh
 
   browser:
     runs-on: ubuntu-24.04
