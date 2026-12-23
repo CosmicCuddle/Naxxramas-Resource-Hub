@@ -36,6 +36,8 @@ jobs:
         run: |
           node tools/website-revamp/pilot-anchors.cjs
           node --test tools/website-revamp/pilot-anchor-dispositions.test.cjs
+      - name: Generate unified historical pilot
+        run: node tools/website-revamp/unified-pilot.cjs --summary
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
