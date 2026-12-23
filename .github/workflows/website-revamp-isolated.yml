@@ -56,6 +56,10 @@ jobs:
         run: |
           node tools/website-revamp/historical-navigation-repairs.cjs
           node --test tools/website-revamp/historical-navigation-repairs.test.cjs
+      - name: Generate and validate unified historical archive
+        run: |
+          node tools/website-revamp/unified-archive.cjs
+          node --test tools/website-revamp/unified-archive.test.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
