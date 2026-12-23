@@ -40,6 +40,10 @@ jobs:
         run: |
           node tools/website-revamp/unified-pilot.cjs --summary
           node --test tools/website-revamp/unified-pilot.test.cjs
+      - name: Validate review-only editorial integration
+        run: |
+          node tools/website-revamp/pilot-editorial.cjs
+          node --test tools/website-revamp/pilot-editorial.test.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
