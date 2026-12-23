@@ -1,0 +1,24 @@
+name: Website Revamp isolated checks
+on:
+  push:
+    branches: [dev/website-revamp-2026-12-23]
+    paths:
+      - 'tools/website-revamp/**'
+      - '.github/workflows/website-revamp-isolated.yml'
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tools/website-revamp/audit-baseline.cjs
+      - run: node --check tools/website-revamp/benchmark.cjs
+      - run: node --test tools/website-revamp/audit-baseline.test.cjs
