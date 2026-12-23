@@ -1,0 +1,29 @@
+{
+  "status": "migration-review",
+  "groups": [
+    {
+      "id": "warlock-wrack",
+      "sourceIds": [
+        "rmv1303z7h8u6-part-6",
+        "rmv1303z7h8u6-part-13",
+        "rmv12o4jgmo0k-part-78",
+        "rmv12o4jgmo0k-part-79"
+      ],
+      "text": "Wrack (Spell.dbc ID 90058) is a custom Naxxramas Warlock spell, not part of the original 3.3.5a spell collection. Affliction Warlocks with Shadow Mastery 5/5 are eligible to receive it automatically through Naxxramas Core. Removing the required talent through a respec or talent reset removes Wrack. Talent learning, talent resets, active specialization changes and login synchronize availability. Eligible Affliction Warlock Playerbots can use Wrack as filler when available, maintaining important damage-over-time effects, Nightfall and Shadow Trance interactions, and Drain Soul execute behaviour below 20% target health. This support resides in Naxxramas Core without direct Playerbots module modifications."
+    },
+    {
+      "id": "shaman-rockbiter",
+      "sourceIds": [
+        "rmv1303z7h8u6-part-8",
+        "rmv1303z7h8u6-part-9",
+        "rmv1303z7h8u6-part-10",
+        "rmv1303z7h8u6-part-14",
+        "rmv1303z7h8u6-part-15",
+        "rmv1303z7h8u6-part-16",
+        "rmv12o4jgmo0k-part-80"
+      ],
+      "text": "Rockbiter Weapon restores Vanilla-style rank-based melee Attack Power and additional threat from successful melee auto-attacks, replacing the later Wrath weapon damage bonus while retaining the existing weapon enchantment system. Spell.dbc ranks 1–7 are 8017, 8018, 8019, 10399, 16314, 16315 and 16316 respectively. Hidden threat aura 90059 supports additional melee threat; seven hidden Attack Power helper spells 90060–90066 support the rank chain. Naxxramas Core detects main-hand and off-hand enchantments, recalculates Attack Power on application or removal, scales with Elemental Weapons at 7%, 13% and 20%, and prevents extra threat on unsuccessful attacks. Normal enchantment durations and visual effects remain. Additional trainer compatibility changes have been prepared."
+    }
+  ],
+  "canPublish": false
+}
