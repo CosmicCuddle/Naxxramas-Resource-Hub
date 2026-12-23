@@ -1,0 +1,41 @@
+{
+  "status": "pending-owner-review",
+  "canPublish": false,
+  "decisions": [
+    {
+      "id": "cross-version-identical-content",
+      "records": [
+        "rmtvuqejea1a5",
+        "rmtvv1z9ifcoa"
+      ],
+      "proposal": "Retain both source identities and titles. Display the shared body under 1.0.6.8 only after approval, with a provenance note and legacy link from 1.0.6.7. Until approval retain both candidate placements.",
+      "downloadPolicy": "historical-only"
+    },
+    {
+      "id": "multiple-dates-1.0.6.7",
+      "version": "1.0.6.7",
+      "dates": [
+        "2026-09-01",
+        "2026-09-10"
+      ],
+      "proposal": "Retain both source dates; do not assign a canonical release date pending review."
+    },
+    {
+      "id": "multiple-dates-1.0.6.8.3",
+      "version": "1.0.6.8.3",
+      "dates": [
+        "2026-09-18",
+        "2026-09-21"
+      ],
+      "proposal": "Retain both source dates; do not infer which date represents publication."
+    },
+    {
+      "id": "old-patch-flag-divergence",
+      "records": [
+        "rmu1bziw3qjbe"
+      ],
+      "proposal": "Preserve all three source flags; use conservative historical-only download presentation pending review.",
+      "downloadPolicy": "historical-only"
+    }
+  ]
+}
