@@ -33,7 +33,9 @@ jobs:
           node --test tools/website-revamp/pilot-section-map.test.cjs
           node tools/website-revamp/pilot-section-map.cjs
       - name: Inventory legacy pilot anchors
-        run: node tools/website-revamp/pilot-anchors.cjs
+        run: |
+          node tools/website-revamp/pilot-anchors.cjs
+          node --test tools/website-revamp/pilot-anchor-dispositions.test.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
