@@ -83,3 +83,8 @@ jobs:
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/pilot-browser-anchors.cjs
+
+      - name: Native full historical anchor comparison
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/historical-browser-anchors.cjs
