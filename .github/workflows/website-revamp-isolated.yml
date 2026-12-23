@@ -24,6 +24,10 @@ jobs:
       - run: node --test tools/website-revamp/audit-baseline.test.cjs
       - name: Build historical pilot manifest
         run: node tools/website-revamp/pilot-candidate.cjs
+      - name: Validate pilot schema and negative cases
+        run: |
+          npm install --prefix "$RUNNER_TEMP/naxx-schema" --no-audit --no-fund ajv@8.17.1
+          NAXX_AJV="$RUNNER_TEMP/naxx-schema/node_modules/ajv/dist/2020" node --test tools/website-revamp/pilot-candidate.test.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
