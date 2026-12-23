@@ -45,7 +45,9 @@ jobs:
           node tools/website-revamp/pilot-editorial.cjs
           node --test tools/website-revamp/pilot-editorial.test.cjs
       - name: Build full historical candidate catalog
-        run: node tools/website-revamp/historical-catalog.cjs
+        run: |
+          node tools/website-revamp/historical-catalog.cjs
+          node --test tools/website-revamp/historical-catalog.test.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
