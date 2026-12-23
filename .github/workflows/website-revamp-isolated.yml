@@ -22,6 +22,8 @@ jobs:
       - run: node --check tools/website-revamp/audit-baseline.cjs
       - run: node --check tools/website-revamp/benchmark.cjs
       - run: node --test tools/website-revamp/audit-baseline.test.cjs
+      - name: Build historical pilot manifest
+        run: node tools/website-revamp/pilot-candidate.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
