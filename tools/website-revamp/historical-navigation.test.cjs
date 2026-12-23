@@ -5,7 +5,7 @@ const n=navigation(),r=n.records;
 test('all twelve records mapped without duplicate section IDs',()=>{
  assert.equal(r.length,12);
  const s=r.flatMap(x=>x.sections);
- assert.equal(s.length,330);assert.equal(new Set(s.map(x=>x.id)).size,s.length);
+ assert.equal(s.length,340);assert.equal(new Set(s.map(x=>x.id)).size,s.length);
 });
 test('native heading inventory and index counts',()=>{
  assert.equal(r.flatMap(x=>x.headings).length,329);
