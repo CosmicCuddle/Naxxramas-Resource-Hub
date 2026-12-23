@@ -45,6 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -57,3 +58,8 @@ jobs:
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/benchmark.cjs .
+
+      - name: Native pilot anchor comparison
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/pilot-browser-anchors.cjs
