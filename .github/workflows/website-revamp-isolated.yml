@@ -49,7 +49,9 @@ jobs:
           node tools/website-revamp/historical-catalog.cjs
           node --test tools/website-revamp/historical-catalog.test.cjs
       - name: Inventory full historical navigation
-        run: node tools/website-revamp/historical-navigation.cjs
+        run: |
+          node tools/website-revamp/historical-navigation.cjs
+          node --test tools/website-revamp/historical-navigation.test.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
