@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {view,search,compareVersion}=require('./archive-view.cjs');
+const rows=view();
+test('numeric descending release ordering',()=>{assert.equal(rows[0].version,'1.0.6.8.4');assert.equal(rows.at(-1).version,'1.0.6.7');assert.ok(compareVersion('1.0.6.10','1.0.6.9')<0);});
+test('empty archive query retains all records',()=>assert.equal(search(rows).length,12));
+test('current release search is scoped',()=>assert.equal(search(rows,{scope:'current',current:rows[0].releaseId}).length,2));
+test('case insensitive multiword search',()=>assert.ok(search(rows,{query:'WRACK Shadow Mastery'}).some(r=>r.version==='1.0.6.8.4')));
+test('source section filter',()=>assert.equal(search(rows,{section:'Patches'}).length,6));
+test('unmatched query returns no results',()=>assert.deepEqual(search(rows,{query:'ZZZ_FIXTURE_NOT_PRESENT'}),[]));
+test('invalid scope rejected',()=>assert.throws(()=>search(rows,{scope:'unknown'})));
