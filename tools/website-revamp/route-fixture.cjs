@@ -5,7 +5,7 @@ function fixture(url,loader,css,content,update,source=bundle()){
  const u=new URL(url),prefix='/Naxxramas-Resource-Hub/';
  if(u.origin!=='https://offline.invalid')throw Error('Offline fixture only');
  const target=legacyDestination(u.href);
- if(target)return {status:302,headers:{location:target},body:''};
+ if(target)return {status:200,body:'<!doctype html><meta charset="utf-8"><title>Patch Notes</title><script>const target=new URL('+JSON.stringify(target)+');target.hash=location.hash;location.replace(target.href);</script>'};
  if(u.pathname===prefix+'patch-notes/'){
   // The native loader uses document.write; inject adapter into its content response instead.
   return {status:200,body:loader};
@@ -18,7 +18,8 @@ function fixture(url,loader,css,content,update,source=bundle()){
 }
 function injectContent(html){
  const end='</body>';
- if(!html.endsWith('</body></html>'))throw Error('Unexpected native shell ending');
- return html.slice(0,-14)+'<link rel="stylesheet" href="/Naxxramas-Resource-Hub/patch-notes/preview.css"><script>window.addEventListener("load",()=>setTimeout(()=>{const script=document.createElement("script");script.src="/Naxxramas-Resource-Hub/patch-notes/preview.js";document.head.append(script);},0),{once:true});</script>'+end+'</html>';
+ const at=html.toLowerCase().lastIndexOf('</body>');
+ if(at<0)throw Error('Unexpected native shell ending');
+ return html.slice(0,at)+'<link rel="stylesheet" href="/Naxxramas-Resource-Hub/patch-notes/preview.css"><script>window.addEventListener("load",()=>setTimeout(()=>{const script=document.createElement("script");script.src="/Naxxramas-Resource-Hub/patch-notes/preview.js";document.head.append(script);},0),{once:true});</script>'+html.slice(at);
 }
 module.exports={fixture,injectContent};
