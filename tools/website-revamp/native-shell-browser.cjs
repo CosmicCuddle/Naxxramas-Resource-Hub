@@ -26,13 +26,22 @@ async function run(){
 
  const page=await ctx.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',m=>{if(m.text().startsWith('PREVIEW_REPLACEMENT'))console.log(m.text());});
+ page.on('framenavigated',frame=>{if(frame===page.mainFrame())console.log('MAIN_FRAME '+frame.url());});
  await page.goto(origin+prefix+'patches/',{waitUntil:'domcontentloaded',timeout:90000});
  await page.waitForLoadState('load',{timeout:90000});
  await page.locator('#resourceGrid .card').first().waitFor({state:'attached',timeout:90000});
  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
  const before=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length}));
  assert.ok(before.theme);assert.ok(before.nav>0);
- await page.locator('#resourceGrid').evaluate((el,html)=>{el.innerHTML=html;},html);
+ await page.locator('#resourceGrid').evaluate((el,html)=>{
+  const proto=Element.prototype,descriptor=Object.getOwnPropertyDescriptor(proto,'innerHTML');
+  Object.defineProperty(proto,'innerHTML',{...descriptor,set(value){
+   if(this.id==='resourceGrid'&&this.querySelector('#unified-patch-preview'))console.warn('PREVIEW_REPLACEMENT '+new Error().stack);
+   return descriptor.set.call(this,value);
+  }});
+  el.innerHTML=html;
+ },html);
  await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8')});
  const geometry=await page.locator('.unified-release-index').evaluate(el=>{
   const rect=el.getBoundingClientRect();
