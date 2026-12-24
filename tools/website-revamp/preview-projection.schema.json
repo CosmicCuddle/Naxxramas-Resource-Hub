@@ -56,7 +56,9 @@
                 "sections",
                 "index",
                 "aliases",
-                "reviewDestinations"
+                "reviewDestinations",
+                "downloads",
+                "indexId"
               ],
               "properties": {
                 "id": {
@@ -175,6 +177,40 @@
                       },
                       "label": {
                         "type": "string"
+                      }
+                    }
+                  }
+                },
+                "indexId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "downloads": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "url",
+                      "name",
+                      "status",
+                      "enabled"
+                    ],
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "const": "historical-reference"
+                      },
+                      "enabled": {
+                        "const": false
                       }
                     }
                   }
