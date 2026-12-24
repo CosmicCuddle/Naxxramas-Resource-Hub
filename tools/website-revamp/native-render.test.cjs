@@ -21,3 +21,16 @@ test('no active external links or executable markup',()=>{
  assert.ok(html.includes('Historical download (disabled)'));
 });
 test('publication bypass rejected',()=>assert.throws(()=>render({canPublish:true})));
+
+test('all 338 historical aliases are rendered',()=>{
+ const {project}=require('./preview-projection.cjs');
+ const aliases=project().releases.flatMap(v=>v.records.flatMap(r=>r.aliases));
+ assert.equal(aliases.length,338);
+ for(const a of aliases)assert.ok(html.includes('id="'+a.id+'"'),a.id);
+});
+test('all three repaired destinations are rendered',()=>{
+ const {project}=require('./preview-projection.cjs');
+ const repairs=project().releases.flatMap(v=>v.records.flatMap(r=>r.reviewDestinations));
+ assert.equal(repairs.length,3);
+ for(const x of repairs)assert.ok(html.includes('id="'+x.id+'"'),x.id);
+});
