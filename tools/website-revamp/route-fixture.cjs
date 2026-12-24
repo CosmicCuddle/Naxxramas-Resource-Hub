@@ -1,7 +1,7 @@
 'use strict';
 const {bundle}=require('./preview-bundle.cjs');
 const {legacyDestination}=require('./legacy-route.cjs');
-function fixture(url,loader,css,source=bundle()){
+function fixture(url,loader,css,content,update,source=bundle()){
  const u=new URL(url),prefix='/Naxxramas-Resource-Hub/';
  if(u.origin!=='https://offline.invalid')throw Error('Offline fixture only');
  const target=legacyDestination(u.href);
@@ -10,6 +10,8 @@ function fixture(url,loader,css,source=bundle()){
   // The native loader uses document.write; inject adapter into its content response instead.
   return {status:200,body:loader};
  }
+ if(u.pathname===prefix+'patch-notes/content.html')return {status:200,body:injectContent(content)};
+ if(u.pathname===prefix+'patch-notes/update-1.0.6.8.4.json')return {status:200,contentType:'application/json',body:update};
  if(u.pathname===prefix+'patch-notes/preview.js')return {status:200,contentType:'text/javascript',body:source};
  if(u.pathname===prefix+'patch-notes/preview.css')return {status:200,contentType:'text/css',body:css};
  return null;
