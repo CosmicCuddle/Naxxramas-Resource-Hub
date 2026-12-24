@@ -1,16 +1,6 @@
 'use strict';
-const {display}=require('./approved-display.cjs');
-const {searchDisplay}=require('./display-search.cjs');
-function payload(d=display()){
- return {releases:d.releases.map(v=>({id:v.releaseId,version:v.version})),records:searchDisplay(d).map(r=>({...r,haystack:(()=>{
- const v=d.releases.find(v=>v.releaseId===r.releaseId);
- const original=v.records.find(x=>x.id===r.recordId);
- const canonical=d.releases.flatMap(v=>v.records).find(x=>x.id===r.target);
- const ids=new Set(canonical.sections.map(s=>s.id));
- return [v.version,...v.dates,original.title,original.summary,...canonical.sections.map(s=>s.text),...(v.editorialGroups||[]).filter(g=>g.sourceIds.some(id=>ids.has(id))).map(g=>g.text)].join(' ').toLowerCase();
- })(),section:d.releases.find(v=>v.releaseId===r.releaseId).records.find(x=>x.id===r.recordId).section}))};
-}
-function mount(root,data){
+const {indexDisplay:payload}=require('./display-search.cjs');
+function mount(root,data,matchRecords){
  const doc=root.ownerDocument;
  const panel=doc.createElement('section');
  panel.setAttribute('aria-label','Search Patch Notes');
@@ -19,10 +9,9 @@ function mount(root,data){
  const get=id=>panel.querySelector('#'+id);
  for(const v of data.releases){const opt=doc.createElement('option');opt.value=v.id;opt.textContent=v.version;get('patch-version').append(opt);}
  function refresh(){
-  const words=get('patch-query').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const current=get('patch-scope').value==='current',version=get('patch-version').value,section=get('patch-section').value;
   get('patch-version').disabled=!current;
-  const matches=data.records.filter(r=>(!current||r.releaseId===version)&&(!section||r.section===section)&&words.every(w=>r.haystack.includes(w)));
+  const matches=matchRecords(data,{query:get('patch-query').value,scope:current?'current':'archive',current:version,section:section||null});
   get('patch-count').textContent=matches.length+' matching records';
   const list=get('patch-results');list.replaceChildren();
   for(const r of matches){const li=doc.createElement('li'),a=doc.createElement('a');a.href='#'+r.target;a.textContent=r.title;li.append(a);list.append(li);}
