@@ -29,12 +29,22 @@ async function run(){
  const before=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length}));
  assert.ok(before.theme);assert.ok(before.nav>0);
  await page.locator('#resourceGrid').evaluate((el,html)=>{el.innerHTML=html;},html);
+ await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8')});
+ const geometry=await page.locator('.unified-release-index').evaluate(el=>{
+  const rect=el.getBoundingClientRect();
+  const rows=[...el.children].map(a=>a.getBoundingClientRect());
+  return {visible:rows.filter(r=>r.top>=rect.top-1&&r.bottom<=rect.bottom+1).length,scrollable:el.scrollHeight>el.clientHeight,height:el.clientHeight};
+ });
+ assert.equal(geometry.visible,5);assert.equal(geometry.scrollable,true);
+ await page.locator('.unified-release-index a').last().focus();
+ assert.ok(await page.locator('.unified-release-index').evaluate(el=>el.scrollTop>0));
+ await page.locator('.unified-release-index').evaluate(el=>{el.scrollTop=0;});
  const result=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length,cards:document.querySelectorAll('#unified-patch-preview article.card').length,versions:document.querySelectorAll('.unified-release-index a').length,overflow:document.documentElement.scrollWidth>innerWidth}));
  assert.equal(result.theme,true);assert.equal(result.nav,before.nav);assert.equal(result.cards,12);assert.equal(result.versions,7);
  await page.locator('.unified-release-index a').first().click();
  assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
