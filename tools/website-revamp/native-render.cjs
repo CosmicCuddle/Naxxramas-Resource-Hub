@@ -17,6 +17,11 @@ function render(d=display()){
  const aliases=target=>r.aliases.filter(a=>a.target===target).map(a=>'<span class="legacy-anchor" id="'+esc(a.id)+'"></span>').join('');
  const index=r.indexId?aliases(r.indexId)+'<nav class="change-note-index" id="'+esc(r.indexId)+'" aria-label="Jump To"><div class="change-note-index-buttons">'+r.index.map(i=>'<a class="change-note-index-button" href="#'+esc(i.displayTarget)+'">'+esc(i.label)+'</a>').join('')+'</div></nav>':'';
  const body=r.sections.map(s=>{
+ const group=(v.editorialGroups||[]).find(g=>g.sourceIds.includes(s.id));
+ if(group){
+  const first=group.sourceIds[0]===s.id;
+  return '<section id="'+esc(s.id)+'">'+aliases(s.id)+(first?'<h2 id="'+esc(group.id)+'">'+esc(group.id==='warlock-wrack'?'Warlock — Wrack':'Shaman — Rockbiter Weapon')+'</h2>'+rich(group.text):'<p><a href="#'+esc(group.id)+'">See consolidated description</a></p>')+'<details><summary>Original historical text</summary>'+rich(s.text)+'</details></section>';
+ }
  const repairs=r.reviewDestinations.filter(x=>x.sectionId===s.id).sort((a,b)=>a.offset-b.offset);
  let body='',start=0;
  for(const x of repairs){
