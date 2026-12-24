@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
 const {bundle}=require('./preview-bundle.cjs');
+const {injectGlobalSearch}=require('./global-search-hook.cjs');
 const {fixture}=require('./route-fixture.cjs');
 const root=fs.realpathSync('.');
 const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
@@ -16,6 +17,7 @@ async function run(){
     if(u.origin!==origin||!u.pathname.startsWith(prefix)||!['GET','HEAD'].includes(route.request().method()))return route.abort();
     const response=fixture(u.href,loader,css,content,update,'window.__isolatedPreviewDispose='+source+';');
     if(response)return route.fulfill({...response,contentType:response.contentType||'text/html; charset=utf-8'});
+    if(u.pathname===prefix+'site-content.html')return route.fulfill({body:injectGlobalSearch(fs.readFileSync('site-content.html','utf8')),contentType:'text/html; charset=utf-8'});
     try{
      let p=path.resolve(root,decodeURIComponent(u.pathname.slice(prefix.length)));
      if(fs.statSync(p).isDirectory())p=path.join(p,'index.html');
@@ -94,8 +96,15 @@ async function run(){
  await page.evaluate(()=>window.__isolatedPreviewDispose());
  assert.equal(await page.locator('#unified-patch-preview').count(),0);
  assert.ok(await page.locator('#resourceGrid .card').count()>0);
+ await page.goto(origin+prefix,{waitUntil:'load',timeout:90000});
+ await page.waitForFunction(()=>typeof buildGlobalSearchIndex==='function'&&buildGlobalSearchIndex().some(r=>r.kind==='unifiedPatch'));
+ await page.locator('#searchInput').fill('Wrack Shadow Mastery');
+ await page.locator('#globalSearchResults .global-search-result').filter({hasText:'Patch Notes'}).first().click();
+ await page.waitForURL(u=>u.pathname===prefix+'patch-notes/'&&u.hash.length>1,{timeout:90000});
+ await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
+ await page.waitForFunction(()=>!!document.getElementById(location.hash.slice(1)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
