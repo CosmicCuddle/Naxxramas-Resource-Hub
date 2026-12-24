@@ -30,6 +30,7 @@ async function run(){
  page.on('console',m=>{if(m.text().startsWith('PREVIEW_REPLACEMENT'))console.log(m.text());});
  page.on('framenavigated',frame=>{if(frame===page.mainFrame())console.log('MAIN_FRAME '+frame.url());});
  await page.goto(origin+prefix+(width===1440?'patches/':'change-notes/')+'#historical-1.0.6.8.4',{waitUntil:'domcontentloaded',timeout:90000});
+ await page.waitForURL(u=>u.pathname===prefix+'patch-notes/',{timeout:90000});
  await page.waitForLoadState('load',{timeout:90000});
  await page.locator('#resourceGrid .card').first().waitFor({state:'attached',timeout:90000});
  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
