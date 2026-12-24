@@ -17,7 +17,9 @@ function fixture(url,loader,css,content,update,source=bundle()){
  return null;
 }
 function injectContent(html){
- const end='</body>';
+ const old='"Patches":"patches/"';
+ if(html.split(old).length!==2)throw Error('Unexpected native route mapping');
+ html=html.replace(old,'"Patches":"patch-notes/"');
  const at=html.toLowerCase().lastIndexOf('</body>');
  if(at<0)throw Error('Unexpected native shell ending');
  return html.slice(0,at)+'<link rel="stylesheet" href="/Naxxramas-Resource-Hub/patch-notes/preview.css"><script>window.addEventListener("load",()=>setTimeout(()=>{const script=document.createElement("script");script.src="/Naxxramas-Resource-Hub/patch-notes/preview.js";document.head.append(script);},0),{once:true});</script>'+html.slice(at);
