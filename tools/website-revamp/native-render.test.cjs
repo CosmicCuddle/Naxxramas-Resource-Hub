@@ -34,3 +34,13 @@ test('all three repaired destinations are rendered',()=>{
  assert.equal(repairs.length,3);
  for(const x of repairs)assert.ok(html.includes('id="'+x.id+'"'),x.id);
 });
+
+test('approved consolidated descriptions appear once with original text retained',()=>{
+ const editorial=require('./pilot-editorial.json');
+ for(const g of editorial.groups){
+  assert.equal(html.split('id="'+g.id+'"').length-1,1);
+  assert.ok(html.includes(esc(g.text)));
+  for(const id of g.sourceIds)assert.ok(html.includes('id="'+id+'"'));
+ }
+ assert.equal((html.match(/<summary>Original historical text<\/summary>/g)||[]).length,11);
+});
