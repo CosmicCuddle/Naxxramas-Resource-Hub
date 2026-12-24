@@ -9,10 +9,17 @@ function project(a=generate()){
   assert.equal(v.announcement,'suppressed-historical');
   return {releaseId:v.releaseId,version:v.version,dates:[...v.dates],records:v.records.map(r=>{
    const original=r.occurrences[0].row;
-   return {id:r.id,title:original.title,section:original.section,entryDate:original.entryDate,
+   const downloads=[...new Map(r.occurrences.filter(o=>o.row.downloadUrl).map(o=>{
+    const {downloadUrl:url,downloadName:name}=o.row;
+    const parsed=new URL(url);
+    assert.ok(['https:','http:'].includes(parsed.protocol)&&!parsed.username&&!parsed.password,'Unsafe historical URL');
+    return [JSON.stringify([url,name]),{url,name,status:'historical-reference',enabled:false}];
+   })).values()];
+   const indexId=r.navigation.index.length?r.id+'-index':null;
+   return {downloads,indexId,id:r.id,title:original.title,section:original.section,entryDate:original.entryDate,
     summary:original.summary,sections:r.navigation.sections.map(s=>({id:s.id,text:s.text,heading:s.heading})),
     index:r.navigation.index.map(i=>({label:i.label,target:i.target,reviewTarget:i.reviewTarget??null})),
-    aliases:r.navigation.headings.map(h=>({id:h.legacyAnchor,target:h.target})),
+    aliases:[...r.navigation.headings.map(h=>({id:h.legacyAnchor,target:h.target})),...(indexId?[{id:r.navigation.indexAnchor,target:indexId}]:[])],
     reviewDestinations:v.reviewDestinations.filter(d=>d.legacyId===r.id).map(d=>({id:d.id,sectionId:d.sectionId,offset:d.offset,label:d.label}))};
   })};
  });
