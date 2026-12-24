@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
 const {render}=require('./native-render.cjs');
+const {bindLocalLinks}=require('./local-navigation.cjs');
 const {payload,mount}=require('./search-controls.cjs');
 const {matchRecords}=require('./display-search.cjs');
 const root=fs.realpathSync('.');
@@ -34,14 +35,8 @@ async function run(){
  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
  const before=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length}));
  assert.ok(before.theme);assert.ok(before.nav>0);
- await page.locator('#resourceGrid').evaluate((el,html)=>{
-  const proto=Element.prototype,descriptor=Object.getOwnPropertyDescriptor(proto,'innerHTML');
-  Object.defineProperty(proto,'innerHTML',{...descriptor,set(value){
-   if(this.id==='resourceGrid'&&this.querySelector('#unified-patch-preview'))console.warn('PREVIEW_REPLACEMENT '+new Error().stack);
-   return descriptor.set.call(this,value);
-  }});
-  el.innerHTML=html;
- },html);
+ await page.locator('#resourceGrid').evaluate((el,html)=>{el.innerHTML=html;},html);
+ await page.evaluate(source=>{const script=document.createElement('script');script.textContent='('+source+')(document.getElementById("unified-patch-preview"));';document.head.append(script);script.remove();},bindLocalLinks.toString());
  await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8')});
  const geometry=await page.locator('.unified-release-index').evaluate(el=>{
   const rect=el.getBoundingClientRect();
@@ -56,6 +51,7 @@ async function run(){
  assert.equal(result.theme,true);assert.equal(result.nav,before.nav);assert.equal(result.cards,12);assert.equal(result.versions,7);
  await page.locator('.unified-release-index a').first().click();
  assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
+ assert.equal(new URL(page.url()).pathname,prefix+'patches/');
  assert.equal(await page.locator('#unified-patch-preview').count(),1,'Preview root replaced by native rendering');
  assert.equal(await page.locator('#unified-patch-preview details').count(),11,'Historical details missing from mounted preview');
  const original=page.locator('#unified-patch-preview details').first();
@@ -80,6 +76,7 @@ async function run(){
  assert.ok(await page.locator('#patch-results a').count()>0);
  await page.locator('#patch-results a').first().click();
  assert.ok(await page.evaluate(()=>!!document.getElementById(location.hash.slice(1))));
+ assert.equal(new URL(page.url()).pathname,prefix+'patches/');
  await page.locator('#patch-query').fill('');
  await page.locator('#patch-scope').selectOption('archive');
  assert.equal(await page.locator('#patch-results a').count(),12);
