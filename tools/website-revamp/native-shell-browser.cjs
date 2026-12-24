@@ -1,0 +1,42 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
+const {render}=require('./native-render.cjs');
+const root=fs.realpathSync('.');
+const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
+async function run(){
+ const html=render(),browser=await chromium.launch({headless:true});
+ try{
+ for(const width of [1440,390]){
+ const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
+ try{
+   await ctx.route('**/*',async route=>{
+    const u=new URL(route.request().url());
+    if(u.origin!==origin||!u.pathname.startsWith(prefix)||!['GET','HEAD'].includes(route.request().method()))return route.abort();
+    try{
+     let p=path.resolve(root,decodeURIComponent(u.pathname.slice(prefix.length)));
+     if(fs.statSync(p).isDirectory())p=path.join(p,'index.html');
+     p=fs.realpathSync(p);if(!p.startsWith(root+path.sep))throw Error('outside root');
+     const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.json':'application/json','.css':'text/css'};
+     return route.fulfill({body:fs.readFileSync(p),contentType:types[path.extname(p)]||'application/octet-stream'});
+    }catch{return route.fulfill({status:404,body:'Not found'});}
+   });
+
+ const page=await ctx.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(origin+prefix+'patches/',{waitUntil:'domcontentloaded',timeout:90000});
+ await page.locator('#resourceGrid .card').first().waitFor({state:'attached',timeout:90000});
+ const before=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length}));
+ assert.ok(before.theme);assert.ok(before.nav>0);
+ await page.locator('#resourceGrid').evaluate((el,html)=>{el.innerHTML=html;},html);
+ const result=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length,cards:document.querySelectorAll('#unified-patch-preview article.card').length,versions:document.querySelectorAll('.unified-release-index a').length,overflow:document.documentElement.scrollWidth>innerWidth}));
+ assert.equal(result.theme,true);assert.equal(result.nav,before.nav);assert.equal(result.cards,12);assert.equal(result.versions,7);
+ await page.locator('.unified-release-index a').first().click();
+ assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
+ assert.deepEqual(errors,[]);
+ console.log(JSON.stringify({width,...result,clickVerified:true}));
+ }finally{await ctx.close();}
+ }
+ }finally{await browser.close();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});
