@@ -8,7 +8,9 @@ function fixture(url,loader,css,content,update,source=bundle()){
  if(target)return {status:200,body:'<!doctype html><meta charset="utf-8"><title>Patch Notes</title><script>const target=new URL('+JSON.stringify(target)+');target.hash=location.hash;location.replace(target.href);</script>'};
  if(u.pathname===prefix+'patch-notes/'){
   // The native loader uses document.write; inject adapter into its content response instead.
-  return {status:200,body:loader};
+  const old="editor.source('patches/content.html','no-cache')";
+  if(loader.split(old).length!==2)throw Error('Unexpected native loader source');
+  return {status:200,body:loader.replace(old,"editor.source('patch-notes/content.html','no-cache')")};
  }
  if(u.pathname===prefix+'patch-notes/content.html')return {status:200,body:injectContent(content)};
  if(u.pathname===prefix+'patch-notes/update-1.0.6.8.4.json')return {status:200,contentType:'application/json',body:update};
