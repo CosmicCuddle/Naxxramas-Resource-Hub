@@ -60,6 +60,10 @@ jobs:
         run: |
           node tools/website-revamp/unified-archive.cjs
           node --test tools/website-revamp/unified-archive.test.cjs
+      - name: Validate isolated website preview projection
+        run: |
+          node tools/website-revamp/preview-projection.cjs
+          NAXX_AJV="$RUNNER_TEMP/naxx-schema/node_modules/ajv/dist/2020" node --test tools/website-revamp/preview-projection.test.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
