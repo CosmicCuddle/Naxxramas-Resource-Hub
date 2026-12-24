@@ -2,10 +2,11 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
 const {bundle}=require('./preview-bundle.cjs');
+const {fixture}=require('./route-fixture.cjs');
 const root=fs.realpathSync('.');
 const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
 async function run(){
- const source=bundle(),browser=await chromium.launch({headless:true});
+ const source=bundle(),loader=fs.readFileSync('patches/index.html','utf8'),content=fs.readFileSync('patches/content.html','utf8'),update=fs.readFileSync('patches/update-1.0.6.8.4.json','utf8'),css=fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8'),browser=await chromium.launch({headless:true});
  try{
  for(const width of [1440,390]){
  const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
@@ -13,6 +14,8 @@ async function run(){
    await ctx.route('**/*',async route=>{
     const u=new URL(route.request().url());
     if(u.origin!==origin||!u.pathname.startsWith(prefix)||!['GET','HEAD'].includes(route.request().method()))return route.abort();
+    const response=fixture(u.href,loader,css,content,update,'window.__isolatedPreviewDispose='+source+';');
+    if(response)return route.fulfill({...response,contentType:response.contentType||'text/html; charset=utf-8'});
     try{
      let p=path.resolve(root,decodeURIComponent(u.pathname.slice(prefix.length)));
      if(fs.statSync(p).isDirectory())p=path.join(p,'index.html');
@@ -26,18 +29,15 @@ async function run(){
  page.on('pageerror',e=>errors.push(e.message));
  page.on('console',m=>{if(m.text().startsWith('PREVIEW_REPLACEMENT'))console.log(m.text());});
  page.on('framenavigated',frame=>{if(frame===page.mainFrame())console.log('MAIN_FRAME '+frame.url());});
- await page.goto(origin+prefix+'patches/',{waitUntil:'domcontentloaded',timeout:90000});
+ await page.goto(origin+prefix+(width===1440?'patches/':'change-notes/')+'#historical-1.0.6.8.4',{waitUntil:'domcontentloaded',timeout:90000});
  await page.waitForLoadState('load',{timeout:90000});
  await page.locator('#resourceGrid .card').first().waitFor({state:'attached',timeout:90000});
  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
  const before=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length}));
  assert.ok(before.theme);assert.ok(before.nav>0);
- await page.evaluate(source=>{
- const script=document.createElement('script');
- script.textContent='window.__isolatedPreviewDispose='+source+';';
- document.head.append(script);script.remove();
- },source);
- await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8')});
+ await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
+ assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
+ assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
  const geometry=await page.locator('.unified-release-index').evaluate(el=>{
   const rect=el.getBoundingClientRect();
   const rows=[...el.children].map(a=>a.getBoundingClientRect());
@@ -51,7 +51,7 @@ async function run(){
  assert.equal(result.theme,true);assert.equal(result.nav,before.nav);assert.equal(result.cards,12);assert.equal(result.versions,7);
  await page.locator('.unified-release-index a').first().click();
  assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
- assert.equal(new URL(page.url()).pathname,prefix+'patches/');
+ assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
  assert.equal(await page.locator('#unified-patch-preview').count(),1,'Preview root replaced by native rendering');
  assert.equal(await page.locator('#unified-patch-preview details').count(),11,'Historical details missing from mounted preview');
  const original=page.locator('#unified-patch-preview details').first();
@@ -75,7 +75,7 @@ async function run(){
  assert.ok(await page.locator('#patch-results a').count()>0);
  await page.locator('#patch-results a').first().click();
  assert.ok(await page.evaluate(()=>!!document.getElementById(location.hash.slice(1))));
- assert.equal(new URL(page.url()).pathname,prefix+'patches/');
+ assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
  await page.locator('#patch-query').fill('');
  await page.locator('#patch-scope').selectOption('archive');
  assert.equal(await page.locator('#patch-results a').count(),12);
@@ -83,7 +83,7 @@ async function run(){
  assert.equal(await page.locator('#unified-patch-preview').count(),0);
  assert.ok(await page.locator('#resourceGrid .card').count()>0);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
