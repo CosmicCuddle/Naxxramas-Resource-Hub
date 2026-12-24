@@ -1,14 +1,11 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
-const {mountPreview,previewInputs}=require('./preview-mount.cjs');
-const {bindLocalLinks}=require('./local-navigation.cjs');
-const {payload,mount}=require('./search-controls.cjs');
-const {matchRecords}=require('./display-search.cjs');
+const {bundle}=require('./preview-bundle.cjs');
 const root=fs.realpathSync('.');
 const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
 async function run(){
- const inputs=previewInputs(),browser=await chromium.launch({headless:true});
+ const source=bundle(),browser=await chromium.launch({headless:true});
  try{
  for(const width of [1440,390]){
  const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
@@ -35,11 +32,11 @@ async function run(){
  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
  const before=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length}));
  assert.ok(before.theme);assert.ok(before.nav>0);
- await page.evaluate(({source,search,matcher,links,inputs})=>{
+ await page.evaluate(source=>{
  const script=document.createElement('script');
- script.textContent='window.__isolatedPreviewDispose=('+source+')(document.getElementById("resourceGrid"),'+JSON.stringify(inputs.html).replace(/</g,'\\u003c')+','+JSON.stringify(inputs.data).replace(/</g,'\\u003c')+',('+search+'),('+matcher+'),('+links+'));';
+ script.textContent='window.__isolatedPreviewDispose='+source+';';
  document.head.append(script);script.remove();
- },{source:mountPreview.toString(),search:mount.toString(),matcher:matchRecords.toString(),links:bindLocalLinks.toString(),inputs});
+ },source);
  await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8')});
  const geometry=await page.locator('.unified-release-index').evaluate(el=>{
   const rect=el.getBoundingClientRect();
