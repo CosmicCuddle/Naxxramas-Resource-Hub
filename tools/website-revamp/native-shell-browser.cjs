@@ -1,14 +1,14 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
-const {render}=require('./native-render.cjs');
+const {mountPreview,previewInputs}=require('./preview-mount.cjs');
 const {bindLocalLinks}=require('./local-navigation.cjs');
 const {payload,mount}=require('./search-controls.cjs');
 const {matchRecords}=require('./display-search.cjs');
 const root=fs.realpathSync('.');
 const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
 async function run(){
- const html=render(),browser=await chromium.launch({headless:true});
+ const inputs=previewInputs(),browser=await chromium.launch({headless:true});
  try{
  for(const width of [1440,390]){
  const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
@@ -35,8 +35,11 @@ async function run(){
  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
  const before=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length}));
  assert.ok(before.theme);assert.ok(before.nav>0);
- await page.locator('#resourceGrid').evaluate((el,html)=>{el.innerHTML=html;},html);
- await page.evaluate(source=>{const script=document.createElement('script');script.textContent='('+source+')(document.getElementById("unified-patch-preview"));';document.head.append(script);script.remove();},bindLocalLinks.toString());
+ await page.evaluate(({source,search,matcher,links,inputs})=>{
+ const script=document.createElement('script');
+ script.textContent='window.__isolatedPreviewDispose=('+source+')(document.getElementById("resourceGrid"),'+JSON.stringify(inputs.html).replace(/</g,'\\u003c')+','+JSON.stringify(inputs.data).replace(/</g,'\\u003c')+',('+search+'),('+matcher+'),('+links+'));';
+ document.head.append(script);script.remove();
+ },{source:mountPreview.toString(),search:mount.toString(),matcher:matchRecords.toString(),links:bindLocalLinks.toString(),inputs});
  await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8')});
  const geometry=await page.locator('.unified-release-index').evaluate(el=>{
   const rect=el.getBoundingClientRect();
@@ -67,7 +70,6 @@ async function run(){
   await page.waitForFunction(id=>location.hash==='#'+id&&!!document.getElementById(id),id);
  }
  assert.equal(result.overflow,false);
- await page.evaluate(({source,matcher,data})=>{const script=document.createElement('script');script.textContent='('+source+')(document.getElementById("unified-patch-preview"),'+JSON.stringify(data).replace(/</g,'\\u003c') +',('+matcher+'));';document.head.append(script);script.remove();},{source:mount.toString(),matcher:matchRecords.toString(),data:payload()});
  await page.locator('#patch-query').fill('ZZZ_FIXTURE_NOT_PRESENT');
  assert.equal(await page.locator('#patch-count').textContent(),'0 matching records');
  await page.locator('#patch-query').fill('Wrack Shadow Mastery');
@@ -80,8 +82,11 @@ async function run(){
  await page.locator('#patch-query').fill('');
  await page.locator('#patch-scope').selectOption('archive');
  assert.equal(await page.locator('#patch-results a').count(),12);
+ await page.evaluate(()=>window.__isolatedPreviewDispose());
+ assert.equal(await page.locator('#unified-patch-preview').count(),0);
+ assert.ok(await page.locator('#resourceGrid .card').count()>0);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
