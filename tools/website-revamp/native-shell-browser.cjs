@@ -43,8 +43,22 @@ async function run(){
  assert.equal(result.theme,true);assert.equal(result.nav,before.nav);assert.equal(result.cards,12);assert.equal(result.versions,7);
  await page.locator('.unified-release-index a').first().click();
  assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
+ assert.equal(await page.locator('#unified-patch-preview details').count(),11);
+ const original=page.locator('#unified-patch-preview details').first();
+ await original.locator('summary').click();
+ assert.equal(await original.evaluate(el=>el.open),true);
+ await original.locator('summary').click();
+ assert.equal(await original.evaluate(el=>el.open),false);
+ const anchors=await page.locator('#unified-patch-preview .legacy-anchor').evaluateAll(els=>els.map(el=>el.id));
+ assert.equal(anchors.length,341);
+ assert.equal(new Set(anchors).size,341);
+ for(const id of [anchors[0],anchors.at(-1)]){
+  await page.evaluate(id=>{location.hash=id;},id);
+  await page.waitForFunction(id=>location.hash==='#'+id&&!!document.getElementById(id),id);
+ }
+ assert.equal(result.overflow,false);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
