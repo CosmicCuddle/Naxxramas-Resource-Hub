@@ -98,3 +98,8 @@ jobs:
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/historical-browser-anchors.cjs
+
+      - name: Unified native shell integration
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/native-shell-browser.cjs
