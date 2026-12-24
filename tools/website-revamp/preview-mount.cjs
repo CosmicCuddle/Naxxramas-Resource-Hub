@@ -15,6 +15,11 @@ function mountPreview(grid,html,data,mountSearch,matcher,bindLinks){
   if(!root)throw Error('Preview root missing');
   mountSearch(root,data,matcher);
   disconnect=bindLinks(root);
+  // The fragment may have arrived before the asynchronous native loader mounted.
+  let id='';
+  try{id=decodeURIComponent(grid.ownerDocument.defaultView.location.hash.slice(1));}catch{}
+  const target=id&&grid.ownerDocument.getElementById(id);
+  if(target&&root.contains(target))target.scrollIntoView({block:'start'});
  }catch(e){disconnect();grid.replaceChildren(original);throw e;}
  let disposed=false;
  return ()=>{
