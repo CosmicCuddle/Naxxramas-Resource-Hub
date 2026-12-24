@@ -1,11 +1,12 @@
 'use strict';
+const {injectGlobalSearch}=require('./global-search-hook.cjs');
 const {bundle}=require('./preview-bundle.cjs');
 const {legacyDestination}=require('./legacy-route.cjs');
 function fixture(url,loader,css,content,update,source=bundle()){
  const u=new URL(url),prefix='/Naxxramas-Resource-Hub/';
  if(u.origin!=='https://offline.invalid')throw Error('Offline fixture only');
  const target=legacyDestination(u.href);
- if(target)return {status:200,body:'<!doctype html><meta charset="utf-8"><title>Patch Notes</title><script>const target=new URL('+JSON.stringify(target)+');target.hash=location.hash;location.replace(target.href);</script>'};
+ if(target)return {status:200,body:'<!doctype html><meta charset="utf-8"><title>Patch Notes</title><script>const target=new URL('+JSON.stringify(target).replace(/</g,'\\u003c')+');target.hash=location.hash;location.replace(target.href);</script>'};
  if(u.pathname===prefix+'patch-notes/'){
   // The native loader uses document.write; inject adapter into its content response instead.
   const old="editor.source('patches/content.html','no-cache')";
@@ -21,6 +22,7 @@ function fixture(url,loader,css,content,update,source=bundle()){
 function injectContent(html){
  const old='"Patches":"patches/"';
  if(html.split(old).length!==2)throw Error('Unexpected native route mapping');
+ html=injectGlobalSearch(html);
  html=html.replace(old,'"Patches":"patch-notes/"');
  const at=html.toLowerCase().lastIndexOf('</body>');
  if(at<0)throw Error('Unexpected native shell ending');
