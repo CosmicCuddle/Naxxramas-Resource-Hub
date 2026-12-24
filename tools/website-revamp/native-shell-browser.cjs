@@ -117,8 +117,18 @@ async function run(){
  await page.waitForURL(u=>u.pathname===prefix+'patch-notes/'&&u.hash.length>1,{timeout:90000});
  await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
  await page.waitForFunction(()=>!!document.getElementById(location.hash.slice(1)));
+ await page.goto(origin+prefix,{waitUntil:'load',timeout:90000});
+ await page.locator('#searchInput').fill('Optional Patches');
+ const optional=page.locator('#globalSearchResults .global-search-result').filter({hasText:'Optional Patches'}).first();
+ await optional.waitFor({state:'visible'});
+ await optional.click();
+ await page.waitForFunction(()=>document.querySelector('#resourceGrid')?.textContent.includes('Optional Patches')||document.querySelector('#resourceGrid')?.textContent.includes('Optional Patch')||document.title.includes('Optional Patches'));
+ assert.equal(await page.locator('#unified-patch-preview').count(),0);
+ await page.locator('#searchInput').fill('the');
+ await page.locator('#globalSearchResults .global-search-result').first().waitFor({state:'visible'});
+ assert.ok(await page.locator('#globalSearchResults .global-search-result').count()<=50);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
