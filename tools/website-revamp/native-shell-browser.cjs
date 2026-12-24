@@ -39,6 +39,7 @@ async function run(){
  await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
  assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
  assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
+ await page.waitForFunction(()=>{const el=document.getElementById('historical-1.0.6.8.4');if(!el)return false;const r=el.getBoundingClientRect();return r.top>=-2&&r.top<innerHeight;});
  const geometry=await page.locator('.unified-release-index').evaluate(el=>{
   const rect=el.getBoundingClientRect();
   const rows=[...el.children].map(a=>a.getBoundingClientRect());
@@ -84,7 +85,7 @@ async function run(){
  assert.equal(await page.locator('#unified-patch-preview').count(),0);
  assert.ok(await page.locator('#resourceGrid .card').count()>0);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
