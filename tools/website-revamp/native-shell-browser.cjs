@@ -99,12 +99,26 @@ async function run(){
  await page.goto(origin+prefix,{waitUntil:'load',timeout:90000});
  await page.waitForFunction(()=>typeof buildGlobalSearchIndex==='function'&&buildGlobalSearchIndex().some(r=>r.kind==='unifiedPatch'));
  await page.locator('#searchInput').fill('Wrack Shadow Mastery');
- await page.locator('#globalSearchResults .global-search-result').filter({hasText:'Patch Notes'}).first().click();
+ const input=page.locator('#searchInput');
+ await input.fill('Optional Patches');
+ await page.locator('#globalSearchResults .global-search-result').filter({hasText:'Optional Patches'}).first().waitFor({state:'visible'});
+ await input.fill('Wrack Shadow Mastery');
+ await page.locator('#globalSearchResults .global-search-result').first().waitFor({state:'visible'});
+ await input.press('ArrowDown');
+ const selected=await page.evaluate(()=>globalSearchResultsCache[globalSearchActiveIndex]);
+ assert.ok(selected);
+ // Navigate to a unified result using the original keyboard handler.
+ for(let i=0;i<50;i++){
+  if(await page.evaluate(()=>globalSearchResultsCache[globalSearchActiveIndex]?.kind==='unifiedPatch'))break;
+  await input.press('ArrowDown');
+ }
+ assert.equal(await page.evaluate(()=>globalSearchResultsCache[globalSearchActiveIndex]?.kind),'unifiedPatch');
+ await input.press('Enter');
  await page.waitForURL(u=>u.pathname===prefix+'patch-notes/'&&u.hash.length>1,{timeout:90000});
  await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
  await page.waitForFunction(()=>!!document.getElementById(location.hash.slice(1)));
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
