@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
 const {render}=require('./native-render.cjs');
+const {payload,mount}=require('./search-controls.cjs');
 const root=fs.realpathSync('.');
 const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
 async function run(){
@@ -57,8 +58,20 @@ async function run(){
   await page.waitForFunction(id=>location.hash==='#'+id&&!!document.getElementById(id),id);
  }
  assert.equal(result.overflow,false);
+ await page.evaluate(({source,data})=>{const script=document.createElement('script');script.textContent='('+source+')(document.getElementById("unified-patch-preview"),'+JSON.stringify(data).replace(/</g,'\\u003c')+');';document.head.append(script);script.remove();},{source:mount.toString(),data:payload()});
+ await page.locator('#patch-query').fill('ZZZ_FIXTURE_NOT_PRESENT');
+ assert.equal(await page.locator('#patch-count').textContent(),'0 matching records');
+ await page.locator('#patch-query').fill('Wrack Shadow Mastery');
+ await page.locator('#patch-scope').selectOption('current');
+ await page.locator('#patch-version').selectOption('historical-1.0.6.8.4');
+ assert.ok(await page.locator('#patch-results a').count()>0);
+ await page.locator('#patch-results a').first().click();
+ assert.ok(await page.evaluate(()=>!!document.getElementById(location.hash.slice(1))));
+ await page.locator('#patch-query').fill('');
+ await page.locator('#patch-scope').selectOption('archive');
+ assert.equal(await page.locator('#patch-results a').count(),12);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
