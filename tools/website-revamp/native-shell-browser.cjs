@@ -7,6 +7,12 @@ const {fixture,injectPublicNavigation}=require('./route-fixture.cjs');
 const root=fs.realpathSync('.');
 const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
 async function verifyPublicNav(page){
+ // The original index loader fetches content and document.write()s it
+ // asynchronously; load can describe the temporary loader document.
+ await page.waitForFunction(()=>document.getElementById('unified-public-navigation')&&typeof buildGlobalSearchIndex==='function'&&['mainNav','mobileNav'].every(id=>{
+  const root=document.getElementById(id);
+  return root?.querySelector('button[data-section="Patches"] .nav-button-main > span:last-child')?.textContent.trim()==='Patch Notes'&&!root.querySelector('button[data-section="Change Notes"]');
+ }),null,{timeout:90000});
  const nav=await page.evaluate(()=>['mainNav','mobileNav'].map(id=>{
   const root=document.getElementById(id);
   const patches=[...root.querySelectorAll('button[data-section="Patches"]')];
