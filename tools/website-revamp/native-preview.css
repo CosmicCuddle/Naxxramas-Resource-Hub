@@ -197,3 +197,21 @@ body.runeforged-steel-ui #unified-patch-preview .unified-release-index > a:hover
 #unified-patch-preview #patch-results a small {display:block;color:#a9a39a;font-size:11px;margin-top:4px}
 #unified-patch-preview #patch-more {margin-top:10px}
 #unified-patch-preview :is(#patch-clear,#patch-more)[hidden] {display:none!important}
+
+/* Native shell has a sticky search strip and a fixed footer. Reserve their
+   occupied space for fragment, focus and browser-driven scrolling. Only while
+   this public archive is mounted; other native pages keep their own behavior. */
+html:has(#unified-patch-preview) {
+  scroll-behavior:auto!important;
+  scroll-padding-block-start:var(--naxx-patch-scroll-top,112px);
+  scroll-padding-block-end:var(--naxx-patch-scroll-bottom,80px);
+}
+#unified-patch-preview .unified-change-section,
+#unified-patch-preview .unified-source-content,
+#unified-patch-preview .unified-source-index-anchor,
+#unified-patch-preview .unified-archive-content > section {
+  scroll-margin-block-start:8px;
+}
+#unified-patch-preview .unified-expand-controls {
+  scroll-margin-block:12px;
+}

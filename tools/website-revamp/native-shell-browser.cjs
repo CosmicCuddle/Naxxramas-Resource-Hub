@@ -106,7 +106,15 @@ async function run(){
  const firstCard=page.locator('.unified-release-card').first();
  const allChanges=firstCard.locator('.unified-change-details');
  assert.ok(await allChanges.count()>5);
- await firstCard.locator('[data-patch-expand="false"]').click();
+ async function pressExpand(expand){
+  const button=firstCard.locator('[data-patch-expand="'+expand+'"]');
+  // Position the real control in the available viewport, not under native chrome.
+  await button.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await button.click();
+ }
+ const scrollStyle=await page.evaluate(()=>({behavior:getComputedStyle(document.documentElement).scrollBehavior,top:parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),bottom:parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom)}));
+ assert.equal(scrollStyle.behavior,'auto');assert.ok(scrollStyle.top>=12);assert.ok(scrollStyle.bottom>=12);
+ await pressExpand(false);
  assert.equal(await firstCard.locator('.unified-change-details[open]').count(),0);
  const firstHeading=firstCard.locator('.unified-heading-index a').first();
  const headingTarget=await firstHeading.evaluate(a=>decodeURIComponent(new URL(a.href).hash.slice(1)));
@@ -116,25 +124,25 @@ async function run(){
   return !!section?.querySelector(':scope > details[open]');
  },headingTarget);
  assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)),headingTarget);
- await firstCard.locator('[data-patch-expand="true"]').click();
+ await pressExpand(true);
  assert.equal(await firstCard.locator('.unified-change-details[open]').count(),await allChanges.count());
- await firstCard.locator('[data-patch-expand="false"]').click();
+ await pressExpand(false);
  // Clicking the same heading again must reveal it even without hashchange.
  await firstHeading.click();
  await page.waitForFunction(id=>!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),headingTarget);
- await firstCard.locator('[data-patch-expand="false"]').click();
+ await pressExpand(false);
  // A distinct fragment is required for the hashchange case.
  const deepId=await firstCard.locator('.unified-change-section .legacy-anchor').evaluateAll((els,previous)=>els.map(el=>el.id).find(id=>id!==previous),headingTarget);
  assert.ok(deepId&&deepId!==headingTarget);
  await page.evaluate(id=>{location.hash=id;},deepId);
  await page.waitForFunction(id=>!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),deepId);
- await firstCard.locator('[data-patch-expand="false"]').click();
+ await pressExpand(false);
  await page.goBack();
  await page.waitForFunction(id=>decodeURIComponent(location.hash.slice(1))===id&&!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),headingTarget);
- await firstCard.locator('[data-patch-expand="false"]').click();
+ await pressExpand(false);
  await page.goForward();
  await page.waitForFunction(id=>decodeURIComponent(location.hash.slice(1))===id&&!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),deepId);
- await firstCard.locator('[data-patch-expand="true"]').click();
+ await pressExpand(true);
  console.log(JSON.stringify({width,expandCollapseVerified:true,headingTargetExpanded:true,legacyTargetExpanded:true,fragmentHistoryVerified:true}));
  const anchors=await page.locator('#unified-patch-preview .legacy-anchor').evaluateAll(els=>els.map(el=>el.id));
  assert.equal(anchors.length,341);
@@ -184,6 +192,8 @@ async function run(){
  console.log(JSON.stringify({width,visualLayout:layout}));
  await page.evaluate(()=>window.__isolatedPreviewDispose());
  assert.equal(await page.locator('#unified-patch-preview').count(),0);
+ assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--naxx-patch-scroll-top')),'');
+ assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--naxx-patch-scroll-bottom')),'');
  assert.ok(await page.locator('#resourceGrid .card').count()>0);
  await page.goto(origin+prefix,{waitUntil:'load',timeout:90000});
  await page.waitForFunction(()=>typeof buildGlobalSearchIndex==='function'&&buildGlobalSearchIndex().some(r=>r.kind==='unifiedPatch'));

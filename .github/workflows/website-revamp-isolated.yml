@@ -86,6 +86,20 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/naxx-browser" --no-audit --no-fund playwright@1.56.1
           "$RUNNER_TEMP/naxx-browser/node_modules/.bin/playwright" install chromium
+      - name: Materialized loopback review acceptance
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+          NAXX_VISUAL_DIR: ${{ runner.temp }}/naxx-visual-review
+        run: node tools/website-revamp/local-review-browser.cjs
+
+      - name: Retain actual public-view screenshots for visual review
+        uses: actions/upload-artifact@v4
+        with:
+          name: naxx-unified-patch-visual-review
+          path: ${{ runner.temp }}/naxx-visual-review/*.png
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Offline baseline benchmark
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
@@ -128,20 +142,6 @@ jobs:
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/cross-page-browser.cjs
-
-      - name: Materialized loopback review acceptance
-        env:
-          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
-          NAXX_VISUAL_DIR: ${{ runner.temp }}/naxx-visual-review
-        run: node tools/website-revamp/local-review-browser.cjs
-
-      - name: Retain actual public-view screenshots for visual review
-        uses: actions/upload-artifact@v4
-        with:
-          name: naxx-unified-patch-visual-review
-          path: ${{ runner.temp }}/naxx-visual-review/*.png
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Paired offline visual and performance comparison
         env:
