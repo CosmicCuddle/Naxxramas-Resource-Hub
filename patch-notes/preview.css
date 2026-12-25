@@ -1,0 +1,25 @@
+/* Isolated preview only. Inherit native Runeforged Steel theme. */
+#unified-patch-preview .unified-release-index {
+  --release-row-height: 44px;
+  display: grid;
+  grid-auto-rows: var(--release-row-height);
+  gap: 0;
+  max-height: calc(5 * var(--release-row-height));
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  min-width: 0;
+}
+#unified-patch-preview .unified-release-index > a {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  white-space: nowrap;
+}
+#unified-patch-preview .unified-release-index > a:focus-visible {
+  outline: 2px solid var(--gold, currentColor);
+  outline-offset: -3px;
+}

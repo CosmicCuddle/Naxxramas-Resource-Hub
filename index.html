@@ -12,8 +12,21 @@
 <script>window.NaxxEasySaveConfig=window.NaxxEasySavePublicMode?.load(window)||null;</script>
 <script src="assets/naxx-easy-save-session.js?v=2"></script>
 <script src="assets/naxx-easy-save-public-bootstrap.js?v=1"></script>
+<script src="/Naxxramas-Resource-Hub/patch-notes/presentation.js"></script>
 <script>
 (function () {
+  if(!window.NaxxEasySaveConfig){const target=(function legacyDestination(input){
+ const url=new URL(input);
+ const root='/Naxxramas-Resource-Hub/';
+ if(!['https:','http:'].includes(url.protocol)||url.username||url.password)return null;
+ const legacyPaths=[root+'patches/',root+'patches/index.html',root+'change-notes/',root+'change-notes/index.html'];
+ const rootPaths=[root,root+'index.html'];
+ const section=url.searchParams.get('section');
+ if(!legacyPaths.includes(url.pathname)&&!(rootPaths.includes(url.pathname)&&['Patches','Change Notes'].includes(section)))return null;
+ url.pathname=root+'patch-notes/';
+ if(['Patches','Change Notes'].includes(section))url.searchParams.delete('section');
+ return url.href;
+})(location.href);if(target){location.replace(target);return;}}
   var siteRoot = new URL("./", location.href);
   var source = new URL("site-content.html", siteRoot);
   var editor=window.NaxxEasySavePublicBootstrap?.setup(window,siteRoot,"main");
@@ -56,6 +69,7 @@
         + '<scr'+'ipt src="' + threePagesURL + '"></scr'+'ipt>'
         + '<scr'+'ipt src="' + gameClientsURL + '"></scr'+'ipt>' + (editor?editor.scripts():'') + html.slice(closingBody);
       if(editor)await editor.ready();
+      if(!editor?.editing)html=window.NaxxRevampPresentation.render(html,false);
       document.open();
       document.write(html);
       document.close();
