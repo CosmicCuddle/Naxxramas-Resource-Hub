@@ -78,11 +78,52 @@ async function run(){
   await page.getByText('Your combined website update is ready!').waitFor();
   await page.goto(url+'new-players/',{waitUntil:'domcontentloaded'});await ready(page,'new-players',true);
   assert.ok((await page.locator('[data-naxx-guide-content]').innerText()).includes('RELEASE-QA-TEXT'));
+  // Round-trip both real historical source owners with disposable QA edits.
+  const fixtures=[
+   {slug:'patches',id:'rmv1303z7h8u6',path:'patches/update-1.0.6.8.4.json',suffix:'\n\nWP03-PATCH-ROUNDTRIP-QA'},
+   {slug:'change-notes',id:'rmv12o4jgmo0k',path:'change-notes/update-1.0.6.8.4.json',suffix:'\n\nWP03-CHANGE-NOTES-ROUNDTRIP-QA'}
+  ].map(f=>({...f,original:JSON.parse(fs.readFileSync(path.join(root,f.path),'utf8'))}));
+  let previous=await page.evaluate(()=>NaxxEasySaveSession.load());
+  assert.deepEqual(Object.keys(previous.files),['new-players/content.html']);
+  const expectedFiles={...previous.files};
+  for(const record of fixtures){
+   await page.goto(url+record.slug+'/',{waitUntil:'domcontentloaded'});await ready(page,record.slug,true);
+   assert.equal(await page.evaluate(()=>NaxxEasySaveSource.route),record.slug);
+   assert.deepEqual(await page.evaluate(id=>DATA.resources.find(r=>r.id===id),record.id),record.original);
+   await page.evaluate(id=>openContextResourceModal(id),record.id);
+   assert.equal(await page.locator('#contextResourceId').inputValue(),record.id);
+   await page.locator('#contextContent').fill(record.original.content+record.suffix);
+   await page.locator('#contextResourceModal button[onclick="saveContextResourceModal()"]').click();
+   const expected={...record.original,content:record.original.content+record.suffix};
+   assert.deepEqual(await page.evaluate(id=>DATA.resources.find(r=>r.id===id),record.id),expected,'Native modal changed additional resource fields');
+   await page.getByRole('button',{name:'Save Website Changes'}).click();
+   await page.waitForFunction(rev=>NaxxEasySaveSession.load().then(s=>s.revision===rev+1),previous.revision,{timeout:90000});
+   await page.getByText('Your combined website update is ready!').waitFor();
+   const state=await page.evaluate(()=>NaxxEasySaveSession.load());
+   assert.equal(state.pin,previous.pin);
+   assert.deepEqual(JSON.parse(state.files[record.path]),expected);
+   expectedFiles[record.path]=state.files[record.path];
+   assert.deepEqual(state.files,expectedFiles,'Unexpected changed source');
+   previous=state;
+  }
+  for(const record of fixtures){
+   await page.goto(url+record.slug+'/',{waitUntil:'domcontentloaded'});await ready(page,record.slug,true);
+   assert.deepEqual(await page.evaluate(id=>DATA.resources.find(r=>r.id===id),record.id),{...record.original,content:record.original.content+record.suffix});
+  }
+  await page.goto(url+'patch-notes/',{waitUntil:'domcontentloaded'});await ready(page,'patches',true);
+  assert.deepEqual(await page.evaluate(()=>NaxxEasySaveSession.load()),previous);
+  await page.goto(url+'new-players/',{waitUntil:'domcontentloaded'});await ready(page,'new-players',true);
+  await page.getByText('Your combined website update is ready!').waitFor();
   const download=page.waitForEvent('download',{timeout:90000});await page.getByRole('button',{name:'Download All Website Changes (.zip)'}).click();
   const zip=path.join(temp,'update.zip');await (await download).saveAs(zip);
   cp.execFileSync('unzip',['-t',zip],{stdio:'pipe'});
   const paths=cp.execFileSync('unzip',['-Z1',zip],{encoding:'utf8'}).trim().split('\n').sort();
-  assert.deepEqual(paths,['COPY-INTO-REPOSITORY/new-players/content.html','UPLOAD-INSTRUCTIONS.txt']);
+  assert.deepEqual(paths,['COPY-INTO-REPOSITORY/new-players/content.html',...fixtures.map(f=>'COPY-INTO-REPOSITORY/'+f.path),'UPLOAD-INSTRUCTIONS.txt'].sort());
+  for(const record of fixtures){
+   const exported=cp.execFileSync('unzip',['-p',zip,'COPY-INTO-REPOSITORY/'+record.path],{encoding:'utf8'});
+   assert.equal(exported,expectedFiles[record.path]);
+   assert.deepEqual(JSON.parse(exported),{...record.original,content:record.original.content+record.suffix});
+  }
   const saved=cp.execFileSync('unzip',['-p',zip,paths[0]],{encoding:'utf8'});
   assert.equal(saved.replace(' RELEASE-QA-TEXT',''),fs.readFileSync(path.join(root,'new-players/content.html'),'utf8'));
   const visitor=await browser.newContext({serviceWorkers:'block'});await visitor.route('**/*',intercept);const v=await visitor.newPage();
@@ -93,16 +134,26 @@ async function run(){
   await v.goto(url+'change-notes/#historical-1.0.6.8.4',{waitUntil:'domcontentloaded'});await ready(v,'patch-notes',false);
   await v.locator('#unified-patch-preview').waitFor({state:'attached'});
   assert.equal(new URL(v.url()).hash,'#historical-1.0.6.8.4');
+  for(const record of fixtures){
+   const raw=await v.evaluate(async p=>(await fetch(p,{cache:'no-store'})).json(),url+record.path);
+   assert.deepEqual(raw,record.original);
+   assert.ok(!(await v.locator('#unified-patch-preview').textContent()).includes(record.suffix.trim()));
+  }
   await visitor.close();
   remoteHead='f'.repeat(40);await page.getByRole('button',{name:'Save Website Changes'}).click();
   await page.getByText(/GitHub main has changed since this draft began/).waitFor();
+  assert.deepEqual(await page.evaluate(()=>NaxxEasySaveSession.load()),previous,'Stale revision rejection changed saved draft');
   remoteHead=head;
   await page.evaluate(()=>leaveVisualAdminMode());await ready(page,'new-players',false);
   assert.ok(!(await page.locator('[data-naxx-guide-content]').innerText()).includes('RELEASE-QA-TEXT'));
   await page.goto(url+'patches/',{waitUntil:'domcontentloaded'});await ready(page,'patch-notes',false);
   await page.locator('#unified-patch-preview').waitFor({state:'attached'});
+  await page.evaluate(()=>openAdmin());
+  await page.evaluate(()=>{document.getElementById('adminPasswordInput').value=DATA.adminPassword;unlockAdmin();});
+  await ready(page,'patches',true);
+  assert.deepEqual(await page.evaluate(()=>NaxxEasySaveSession.load()),previous,'Reentry did not recover saved draft');
   assert.equal(deniedWrites,0,'Unexpected non-read request');
-  console.log('PASS: candidate canonical login, legacy editor route priority, saved guide recovery, clean visitor, ZIP integrity, stale revision rejection and public redirect after exit.');
+  console.log('PASS: candidate canonical login, both native historical record round-trips, exact source ownership and full record equality, saved draft recovery, clean visitor, ZIP integrity, stale revision rejection, public exit and editor reentry.');
  }finally{await browser.close();fs.rmSync(temp,{recursive:true,force:true});}
 }
 run().catch(e=>{console.error('Controlled Easy Save browser test failed:',e.message);process.exitCode=1;});
