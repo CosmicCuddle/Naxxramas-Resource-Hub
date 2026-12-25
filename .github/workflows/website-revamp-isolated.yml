@@ -123,6 +123,11 @@ jobs:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/cross-page-browser.cjs
 
+      - name: Materialized loopback review acceptance
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/local-review-browser.cjs
+
       - name: Paired offline visual and performance comparison
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
