@@ -48,3 +48,12 @@ test('approved consolidated descriptions appear once with original text retained
  }
  assert.equal((html.match(/<summary>Original historical text<\/summary>/g)||[]).length,11);
 });
+
+test('every historical display section has expandable content and all seven releases have controls',()=>{
+ const {display}=require('./approved-display.cjs');
+ const sections=display().releases.flatMap(v=>v.records.flatMap(r=>r.sections));
+ assert.equal((html.match(/class="unified-change-details" open/g)||[]).length,sections.length);
+ assert.equal((html.match(/data-patch-expand="true"/g)||[]).length,7);
+ assert.equal((html.match(/data-patch-expand="false"/g)||[]).length,7);
+ for(const s of sections)assert.ok(html.includes('class="unified-change-section" id="'+s.id+'"'),s.id);
+});

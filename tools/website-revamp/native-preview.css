@@ -175,3 +175,17 @@ body.runeforged-steel-ui #unified-patch-preview .unified-release-index > a:hover
 #unified-patch-preview .unified-release-navigation {display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:20px;padding-top:12px;border-top:1px solid #40372d}
 #unified-patch-preview .unified-release-navigation a {text-decoration:none;font-size:12px!important}
 #unified-patch-preview .unified-source-index-anchor {display:block;scroll-margin-top:16px}
+
+#unified-patch-preview .unified-expand-controls {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+#unified-patch-preview .unified-expand-controls button {font:inherit;font-size:12px!important;min-height:34px!important}
+#unified-patch-preview .unified-change-section {scroll-margin-top:16px;margin:0 0 8px;min-width:0}
+#unified-patch-preview .unified-change-details {
+  border:1px solid #40372d;border-radius:3px;background:#11100e;
+}
+#unified-patch-preview .unified-change-details > summary {
+  cursor:pointer;padding:10px 12px;color:#eacb8a;font-weight:700;
+  font-size:13px;line-height:1.45;overflow-wrap:anywhere;
+}
+#unified-patch-preview .unified-change-details[open] > summary {border-bottom:1px solid #40372d;background:#181511}
+#unified-patch-preview .unified-change-body {padding:10px 12px;min-width:0;overflow-wrap:anywhere}
+#unified-patch-preview .unified-change-body > details {margin:8px 0;color:#bcb4a5}

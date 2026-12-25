@@ -9,6 +9,10 @@ function rich(text){
   return line?'<div class="rich-line">'+esc(line)+'</div>':'<div class="rich-blank-line"></div>';
  }).join('');
 }
+function changeSection(s,aliases,body){
+ const title=s.heading||'Introduction and context';
+ return '<section class="unified-change-section" id="'+esc(s.id)+'">'+aliases+'<details class="unified-change-details" open><summary>'+esc(title)+'</summary><div class="unified-change-body">'+body+'</div></details></section>';
+}
 function releaseIndex(v){
  const records=v.records.filter(r=>!r.displayReference&&r.indexId);
  if(!records.length)return '';
@@ -23,7 +27,7 @@ function releaseNavigation(releases,i){
 function render(d=display()){
  if(d.canPublish!==false)throw Error('Preview only');
  const year=v=>[...new Set(v.dates.map(date=>/^\d{4}/.exec(date)?.[0]||'Unknown year'))].join(' / ');
- return '<section id="unified-patch-preview" aria-label="Patch Notes"><nav aria-label="Patch versions" class="change-note-index unified-archive-panel"><h2>Patch archive</h2><p>Browse by year and version</p><div class="unified-release-index">'+d.releases.map((v,i)=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'"><span>'+esc(year(v))+' · Patch '+esc(v.version)+'</span>'+(i===0?'<strong class="unified-latest-label">Latest patch</strong>':'')+'</a>').join('')+'</div><p class="unified-archive-hint">Scroll for earlier patches.</p></nav><div class="unified-archive-content">'+d.releases.map((v,i)=>(i===0||year(v)!==year(d.releases[i-1])?'<h2 class="unified-year-heading">'+esc(year(v))+'</h2>':'')+'<section id="'+esc(v.releaseId)+'">'+(i===0?'<span class="unified-latest-kicker">Latest patch</span>':'')+'<article class="card unified-release-card"><h2>Patch '+esc(v.version)+'</h2><p class="unified-release-date">'+esc(v.dates.join(' / '))+'</p>'+releaseIndex(v)+v.records.map(r=>{
+ return '<section id="unified-patch-preview" aria-label="Patch Notes"><nav aria-label="Patch versions" class="change-note-index unified-archive-panel"><h2>Patch archive</h2><p>Browse by year and version</p><div class="unified-release-index">'+d.releases.map((v,i)=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'"><span>'+esc(year(v))+' · Patch '+esc(v.version)+'</span>'+(i===0?'<strong class="unified-latest-label">Latest patch</strong>':'')+'</a>').join('')+'</div><p class="unified-archive-hint">Scroll for earlier patches.</p></nav><div class="unified-archive-content">'+d.releases.map((v,i)=>(i===0||year(v)!==year(d.releases[i-1])?'<h2 class="unified-year-heading">'+esc(year(v))+'</h2>':'')+'<section id="'+esc(v.releaseId)+'">'+(i===0?'<span class="unified-latest-kicker">Latest patch</span>':'')+'<article class="card unified-release-card"><h2>Patch '+esc(v.version)+'</h2><p class="unified-release-date">'+esc(v.dates.join(' / '))+'</p>'+releaseIndex(v)+'<div class="unified-expand-controls"><button type="button" data-patch-expand="true" class="change-note-index-button">Expand all changes</button><button type="button" data-patch-expand="false" class="change-note-index-button">Collapse all changes</button></div>'+v.records.map(r=>{
  const head='<section class="unified-source-content" id="'+esc(r.id)+'">';
  if(r.displayReference)return head+'<p>Shared historical content: <a href="#'+esc(r.displayReference.recordId)+'">Patch 1.0.6.8</a></p><p class="unified-source-reference">Historical source: '+esc(r.title)+'</p></section>';
  const aliases=target=>r.aliases.filter(a=>a.target===target).map(a=>'<span class="legacy-anchor" id="'+esc(a.id)+'"></span>').join('');
@@ -32,7 +36,7 @@ function render(d=display()){
  const group=(v.editorialGroups||[]).find(g=>g.sourceIds.includes(s.id));
  if(group){
   const first=group.sourceIds[0]===s.id;
-  return '<section id="'+esc(s.id)+'">'+aliases(s.id)+(first?'<h2 id="'+esc(group.id)+'">'+esc(group.id==='warlock-wrack'?'Warlock — Wrack':'Shaman — Rockbiter Weapon')+'</h2>'+rich(group.text):'<p><a href="#'+esc(group.id)+'">See consolidated description</a></p>')+'<details><summary>Original historical text</summary>'+rich(s.text)+'</details></section>';
+  return changeSection(s,aliases(s.id),(first?'<h2 id="'+esc(group.id)+'">'+esc(group.id==='warlock-wrack'?'Warlock — Wrack':'Shaman — Rockbiter Weapon')+'</h2>'+rich(group.text):'<p><a href="#'+esc(group.id)+'">See consolidated description</a></p>')+'<details><summary>Original historical text</summary>'+rich(s.text)+'</details>');
  }
  const repairs=r.reviewDestinations.filter(x=>x.sectionId===s.id).sort((a,b)=>a.offset-b.offset);
  let body='',start=0;
@@ -42,7 +46,7 @@ function render(d=display()){
   start=x.offset;
  }
  body+=rich(s.text.slice(start));
- return '<section id="'+esc(s.id)+'">'+aliases(s.id)+body+'</section>';
+ return changeSection(s,aliases(s.id),body);
  }).join('');
  return head+'<div class="rich">'+body+'</div>'+r.downloads.map(x=>'<p>Historical download (disabled): '+esc(x.name)+'</p>').join('')+'<p class="unified-source-reference">Historical source: '+esc(r.title)+'</p></section>';
  }).join('')+releaseNavigation(d.releases,i)+'</article></section>').join('')+'</div></section>';
