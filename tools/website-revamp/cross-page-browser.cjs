@@ -43,7 +43,7 @@ async function run(){
      }),slug);
      assert.equal(state.theme,true);assert.equal(state.guide,true);assert.equal(state.unified,13);assert.equal(state.optional,true);assert.equal(state.application,true);
      for(const n of state.nav)assert.deepEqual(n,{patch:1,old:0,optional:1});
-     if(width===390)await page.locator('#mobileMenuBtn').click();
+     if(width===390)await page.locator('.mobile-top button').first().click();
      await page.locator((width===1440?'#mainNav':'#mobileNav')+' button[data-section="Patches"]').click();
      await page.waitForURL(u=>u.pathname===prefix+'patch-notes/',{timeout:90000});
      await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});

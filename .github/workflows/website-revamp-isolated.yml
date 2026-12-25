@@ -66,6 +66,8 @@ jobs:
           NAXX_AJV="$RUNNER_TEMP/naxx-schema/node_modules/ajv/dist/2020" node --test tools/website-revamp/preview-projection.test.cjs
       - name: Validate WP03 archive view model
         run: node --test tools/website-revamp/archive-view.test.cjs tools/website-revamp/approved-display.test.cjs tools/website-revamp/native-render.test.cjs tools/website-revamp/display-search.test.cjs tools/website-revamp/legacy-route.test.cjs tools/website-revamp/global-search-adapter.test.cjs
+      - name: Assemble disposable static candidate and verify exact source inventory
+        run: node tools/website-revamp/assemble-preview.cjs
       - name: Disposable baseline restore rehearsal
         run: bash tools/website-revamp/rehearse-restore.sh
 
