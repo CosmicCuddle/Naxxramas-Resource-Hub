@@ -65,8 +65,13 @@ function probe(slug,viewportWidth){
     desktopGuideButtonFocuses:viewportWidth===390||d.activeElement===focusButton,
     homeNotOverwrittenByGuide:!d.body.classList.contains("naxx-three-page-route"),
     noGuideContentOnHome:!d.querySelector("[data-naxx-guide-content]"),
-    originalSectionButtonsRemain:["Class Handbooks","Dungeon Handbooks","Game Clients","Change Notes","Patches","Temporary Banned"].every(
+    originalSectionButtonsRemain:["Class Handbooks","Dungeon Handbooks","Game Clients","Temporary Banned","Optional Patches"].every(
       label=>Array.from(main.querySelectorAll('button[data-section]')).some(btn=>String(btn.textContent).includes(label))),
+    unifiedPatchNavigation:["mainNav","mobileNav"].every(id=>{
+     const nav=d.getElementById(id);
+     const buttons=nav.querySelectorAll('button[data-section="Patches"]');
+     return buttons.length===1&&buttons[0].querySelector('.nav-button-main > span:last-child')?.textContent.trim()==="Patch Notes"&&nav.querySelectorAll('button[data-section="Change Notes"]').length===0&&nav.querySelectorAll('button[data-section="Optional Patches"]').length===1;
+    }),
     originalSearchAndResultsRemain:!!d.querySelector('#searchInput[type="search"]')&&!!d.getElementById("globalSearchResults"),
     originalAdminControlsRemain:!!d.querySelector("button.wh-pro-admin")&&
       d.querySelector("#adminPasswordInput")?.type==="password",
@@ -257,7 +262,7 @@ function harnessHtml(slug,width){
  return '<!doctype html><html><head><meta charset="utf-8"><title>Local draft QA</title>'+
   '<meta name="viewport" content="width=device-width,initial-scale=1"></head>'+
   '<body style="margin:0;background:#17100b"><iframe id="site" title="Naxxramas QA" '+
-  'style="display:block;border:0;width:'+Number(width)+'px;height:900px" src="/'+(slug==="home"?"":slug==="clients"?"Naxxramas-Resource-Hub/?section=Game%20Clients":slug+"/")+'"></iframe>'+
+  'style="display:block;border:0;width:'+Number(width)+'px;height:900px" src="/Naxxramas-Resource-Hub/'+(slug==="home"?"":slug==="clients"?"?section=Game%20Clients":slug+"/")+'"></iframe>'+
   '<pre id="result">QA_PENDING</pre><script>'+code+'</'+'script></body></html>';
 }
 function contentType(file){

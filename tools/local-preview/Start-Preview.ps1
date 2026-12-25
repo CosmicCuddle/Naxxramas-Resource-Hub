@@ -25,7 +25,7 @@ $mimeTypes = @{
   ".docx"="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 }
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
-$siteURL = "http://127.0.0.1:$Port/"
+$siteURL = "http://127.0.0.1:$Port/Naxxramas-Resource-Hub/"
 try {
   $listener.Start()
   Write-Host ""
@@ -59,6 +59,8 @@ try {
       } else {
         $rawPath = $parts[1].Split("?")[0]
         $decoded = [System.Uri]::UnescapeDataString($rawPath)
+        # Mirror the GitHub Pages project prefix; keep existing root file access.
+        $decoded = $decoded -replace "^/Naxxramas-Resource-Hub(?=/|$)", ""
         $rel = $decoded.TrimStart("/").Replace("/",[System.IO.Path]::DirectorySeparatorChar)
         $filePath = [System.IO.Path]::GetFullPath((Join-Path $Root $rel))
         $rootPrefix = $Root.TrimEnd([System.IO.Path]::DirectorySeparatorChar) +
