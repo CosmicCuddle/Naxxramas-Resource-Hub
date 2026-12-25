@@ -11,7 +11,7 @@ function rich(text){
 }
 function render(d=display()){
  if(d.canPublish!==false)throw Error('Preview only');
- return '<section id="unified-patch-preview" aria-label="Patch Notes"><h1>Patch Notes</h1><nav aria-label="Patch versions" class="change-note-index"><div class="unified-release-index">'+d.releases.map(v=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'">Patch '+esc(v.version)+'</a>').join('')+'</div></nav>'+d.releases.map(v=>'<section id="'+esc(v.releaseId)+'"><h2>Patch '+esc(v.version)+'</h2><p>'+esc(v.dates.join(' / '))+'</p>'+v.records.map(r=>{
+ return '<section id="unified-patch-preview" aria-label="Patch Notes"><nav aria-label="Patch versions" class="change-note-index unified-archive-panel"><h2>Patch archive</h2><p>Browse by version</p><div class="unified-release-index">'+d.releases.map(v=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'">Patch '+esc(v.version)+'</a>').join('')+'</div><p class="unified-archive-hint">Scroll for earlier patches.</p></nav><div class="unified-archive-content">'+d.releases.map(v=>'<section id="'+esc(v.releaseId)+'"><h2>Patch '+esc(v.version)+'</h2><p>'+esc(v.dates.join(' / '))+'</p>'+v.records.map(r=>{
  const head='<article class="card" id="'+esc(r.id)+'"><h2>'+esc(r.title)+'</h2>';
  if(r.displayReference)return head+'<p>Shared historical content: <a href="#'+esc(r.displayReference.recordId)+'">Patch 1.0.6.8</a></p></article>';
  const aliases=target=>r.aliases.filter(a=>a.target===target).map(a=>'<span class="legacy-anchor" id="'+esc(a.id)+'"></span>').join('');
@@ -33,6 +33,6 @@ function render(d=display()){
  return '<section id="'+esc(s.id)+'">'+aliases(s.id)+body+'</section>';
  }).join('');
  return head+index+'<div class="rich">'+body+'</div>'+r.downloads.map(x=>'<p>Historical download (disabled): '+esc(x.name)+'</p>').join('')+'</article>';
- }).join('')+'</section>').join('')+'</section>';
+ }).join('')+'</section>').join('')+'</div></section>';
 }
 module.exports={render,rich,esc};

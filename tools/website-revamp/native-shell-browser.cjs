@@ -120,7 +120,18 @@ async function run(){
  assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
  await page.locator('#patch-query').fill('');
  await page.locator('#patch-scope').selectOption('archive');
- assert.equal(await page.locator('#patch-results a').count(),12);
+ assert.equal(await page.locator('#patch-results a').count(),0);
+ assert.equal(await page.locator('#patch-results').isVisible(),false);
+ const layout=await page.evaluate(()=>{
+  const grid=document.getElementById('resourceGrid').getBoundingClientRect(),root=document.getElementById('unified-patch-preview').getBoundingClientRect();
+  const archive=document.querySelector('.unified-archive-panel').getBoundingClientRect(),body=document.querySelector('.unified-archive-content').getBoundingClientRect();
+  const input=document.getElementById('patch-query'),style=getComputedStyle(input),row=getComputedStyle(document.querySelector('.unified-release-index a'));
+  return {fullWidth:root.width>=grid.width-3,darkInput:style.backgroundColor==='rgb(14, 13, 11)',inputHeight:input.getBoundingClientRect().height,archiveFont:row.fontSize,sideBySide:body.left>=archive.right-1,stacked:body.top>=archive.bottom-1,duplicateTitle:document.querySelectorAll('#unified-patch-preview > h1').length};
+ });
+ assert.equal(layout.fullWidth,true);assert.equal(layout.darkInput,true);assert.ok(layout.inputHeight>=42);
+ assert.equal(layout.archiveFont,'13px');assert.equal(layout.duplicateTitle,0);
+ assert.equal(width===1440?layout.sideBySide:layout.stacked,true);
+ console.log(JSON.stringify({width,visualLayout:layout}));
  await page.evaluate(()=>window.__isolatedPreviewDispose());
  assert.equal(await page.locator('#unified-patch-preview').count(),0);
  assert.ok(await page.locator('#resourceGrid .card').count()>0);
