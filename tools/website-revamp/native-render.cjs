@@ -11,11 +11,12 @@ function rich(text){
 }
 function render(d=display()){
  if(d.canPublish!==false)throw Error('Preview only');
- return '<section id="unified-patch-preview" aria-label="Patch Notes"><nav aria-label="Patch versions" class="change-note-index unified-archive-panel"><h2>Patch archive</h2><p>Browse by version</p><div class="unified-release-index">'+d.releases.map(v=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'">Patch '+esc(v.version)+'</a>').join('')+'</div><p class="unified-archive-hint">Scroll for earlier patches.</p></nav><div class="unified-archive-content">'+d.releases.map(v=>'<section id="'+esc(v.releaseId)+'"><h2>Patch '+esc(v.version)+'</h2><p>'+esc(v.dates.join(' / '))+'</p>'+v.records.map(r=>{
+ const year=v=>[...new Set(v.dates.map(date=>/^\d{4}/.exec(date)?.[0]||'Unknown year'))].join(' / ');
+ return '<section id="unified-patch-preview" aria-label="Patch Notes"><nav aria-label="Patch versions" class="change-note-index unified-archive-panel"><h2>Patch archive</h2><p>Browse by year and version</p><div class="unified-release-index">'+d.releases.map((v,i)=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'"><span>'+esc(year(v))+' · Patch '+esc(v.version)+'</span>'+(i===0?'<strong class="unified-latest-label">Latest patch</strong>':'')+'</a>').join('')+'</div><p class="unified-archive-hint">Scroll for earlier patches.</p></nav><div class="unified-archive-content">'+d.releases.map((v,i)=>(i===0||year(v)!==year(d.releases[i-1])?'<h2 class="unified-year-heading">'+esc(year(v))+'</h2>':'')+'<section id="'+esc(v.releaseId)+'">'+(i===0?'<span class="unified-latest-kicker">Latest patch</span>':'')+'<h2>Patch '+esc(v.version)+'</h2><p>'+esc(v.dates.join(' / '))+'</p>'+v.records.map(r=>{
  const head='<article class="card" id="'+esc(r.id)+'"><h2>'+esc(r.title)+'</h2>';
  if(r.displayReference)return head+'<p>Shared historical content: <a href="#'+esc(r.displayReference.recordId)+'">Patch 1.0.6.8</a></p></article>';
  const aliases=target=>r.aliases.filter(a=>a.target===target).map(a=>'<span class="legacy-anchor" id="'+esc(a.id)+'"></span>').join('');
- const index=r.indexId?aliases(r.indexId)+'<nav class="change-note-index" id="'+esc(r.indexId)+'" aria-label="Jump To"><div class="change-note-index-buttons">'+r.index.map(i=>'<a class="change-note-index-button" href="#'+esc(i.displayTarget)+'">'+esc(i.label)+'</a>').join('')+'</div></nav>':'';
+ const index=r.indexId?aliases(r.indexId)+'<nav class="change-note-index" id="'+esc(r.indexId)+'" aria-label="Jump To"><div class="change-note-index-buttons unified-heading-index">'+r.index.map(i=>'<a class="change-note-index-button" href="#'+esc(i.displayTarget)+'">'+esc(i.label)+'</a>').join('')+'</div></nav>':'';
  const body=r.sections.map(s=>{
  const group=(v.editorialGroups||[]).find(g=>g.sourceIds.includes(s.id));
  if(group){

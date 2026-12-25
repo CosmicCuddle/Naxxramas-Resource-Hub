@@ -126,11 +126,15 @@ async function run(){
   const grid=document.getElementById('resourceGrid').getBoundingClientRect(),root=document.getElementById('unified-patch-preview').getBoundingClientRect();
   const archive=document.querySelector('.unified-archive-panel').getBoundingClientRect(),body=document.querySelector('.unified-archive-content').getBoundingClientRect();
   const input=document.getElementById('patch-query'),style=getComputedStyle(input),row=getComputedStyle(document.querySelector('.unified-release-index a'));
-  return {fullWidth:root.width>=grid.width-3,darkInput:style.backgroundColor==='rgb(14, 13, 11)',inputHeight:input.getBoundingClientRect().height,archiveFont:row.fontSize,sideBySide:body.left>=archive.right-1,stacked:body.top>=archive.bottom-1,duplicateTitle:document.querySelectorAll('#unified-patch-preview > h1').length};
+  return {fullWidth:root.width>=grid.width-3,darkInput:style.backgroundColor==='rgb(14, 13, 11)',inputHeight:input.getBoundingClientRect().height,archiveFont:row.fontSize,contentFullWidth:body.width>=root.width-3,stacked:body.top>=archive.bottom-1,duplicateTitle:document.querySelectorAll('#unified-patch-preview > h1').length};
  });
  assert.equal(layout.fullWidth,true);assert.equal(layout.darkInput,true);assert.ok(layout.inputHeight>=42);
  assert.equal(layout.archiveFont,'13px');assert.equal(layout.duplicateTitle,0);
- assert.equal(width===1440?layout.sideBySide:layout.stacked,true);
+ assert.equal(layout.stacked,true);assert.equal(layout.contentFullWidth,true);
+ assert.equal(await page.locator('.unified-latest-kicker').count(),1);
+ assert.equal(await page.locator('.unified-year-heading').first().textContent(),'2026');
+ const headingIndex=await page.locator('.unified-heading-index').first().evaluate(el=>({height:el.clientHeight,scrollable:el.scrollHeight>el.clientHeight}));
+ assert.ok(headingIndex.height<=220);assert.equal(headingIndex.scrollable,true);
  console.log(JSON.stringify({width,visualLayout:layout}));
  await page.evaluate(()=>window.__isolatedPreviewDispose());
  assert.equal(await page.locator('#unified-patch-preview').count(),0);

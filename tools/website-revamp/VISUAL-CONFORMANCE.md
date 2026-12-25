@@ -1,0 +1,9 @@
+# WP03 visual conformance — original approved specification
+
+Authority: owner-approved NAXX Unified Patch Notes Implementation v1.0, 23 December 2026, pages 2, 5, 8–9, 15–16, 21–25. Owner reaffirmed original design after first live trial screenshot. This document tracks conformance, not a substitute design.
+
+Page 8 requires exact existing Runeforged Steel CSS/assets, header/sidebar/breadcrumbs/footer/global search/Open Admin; latest prominent; archive grouped by year; full-width content; default search/category/update type; max five visible heading index entries then scrolling with keyboard/wheel/touch; sticky desktop where appropriate; expand target and retain links; expand/collapse, previous/next/back-to-top, print; no custom text size. Page 9 adds search scopes, individual change results, filters, state restoration and pagination. Page 15 requires on-demand release loading and performance measurement. Page 24 visual appendix caption explicitly says existing visual identity, not new design (embedded screenshot actually shows Game Clients).
+
+Current change: remove the proposed permanent archive/content side-by-side grid, maintain full-width native reading area, label actual source years and latest release, bound individual heading index to five 44px rows, retain original data and anchors. Existing live version unchanged.
+
+Still not compliant: true unified visible entry per release (current original record cards are migration evidence), category/update-type taxonomy and per-change search, on-demand release loading, heading navigation expand/collapse and previous/next/back-to-top, browser state, print, actual screenshot review. Do not invent historical classifications; reconcile against approved schema/source mapping. No claim of completion from earlier functional tests. Visual approval before further live change. Keep existing backup and rollback.
