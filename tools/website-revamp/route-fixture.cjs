@@ -26,11 +26,25 @@ function adaptLoader(loader,canonical){
  const ready='if(editor)await editor.ready();';
  return replaceOnce(loader,ready,ready+'\n      if(!editor?.editing)html=window.NaxxRevampPresentation.render(html,'+canonical+');');
 }
-function fixture(url,loader,rootLoader,css,source=bundle(),presentation=presentationSource()){
+function legacyLoader(loader,target){
+ const marker='window.NaxxEasySaveConfig=window.NaxxEasySavePublicMode?.load(window)||null;';
+ // Native loader still runs for a valid editor session. Public redirect
+ // happens before any source read and uses the existing validated session.
+ const gate='if(!window.NaxxEasySaveConfig){const target=new URL('+JSON.stringify(target).replace(/</g,'\\u003c')+');target.hash=location.hash;location.replace(target.href); }';
+ // Put the remaining loader inside a conditional by guarding its IIFE.
+ const iife=loader.includes('<script>\n(function(){')?'<script>\n(function(){':'<script>\n(function () {';
+ if(loader.split(marker).length!==2)throw Error('Unexpected native editor activation');
+ return replaceOnce(loader,iife,iife+'\n  '+gate.replace('location.replace(target.href);','location.replace(target.href);return;'));
+}
+function fixture(url,loader,rootLoader,css,source=bundle(),presentation=presentationSource(),options={}){
  const u=new URL(url);
- if(u.origin!=='https://offline.invalid')throw Error('Offline fixture only');
+ if(u.origin!=='https://offline.invalid'&&!(options.interceptedEditorQA===true&&u.origin==='https://cosmiccuddle.github.io'))throw Error('Offline fixture only');
  const target=legacyDestination(u.href);
- if(target)return {status:200,body:'<!doctype html><meta charset="utf-8"><title>Patch Notes</title><script>const target=new URL('+JSON.stringify(target).replace(/</g,'\\u003c')+');target.hash=location.hash;location.replace(target.href);</script>'};
+ if(target){
+  const native=u.pathname===prefix||u.pathname===prefix+'index.html'?rootLoader:u.pathname.startsWith(prefix+'change-notes/')?options.changeLoader:loader;
+  if(!native)throw Error('Missing original legacy loader');
+  return {status:200,body:legacyLoader(native,target)};
+ }
  if(u.pathname===prefix||u.pathname===prefix+'index.html')return {status:200,body:adaptLoader(rootLoader,false)};
  if(u.pathname===prefix+'patch-notes/')return {status:200,body:adaptLoader(loader,true)};
  if(u.pathname===prefix+'patch-notes/presentation.js')return {status:200,contentType:'text/javascript',body:presentation};
@@ -72,4 +86,4 @@ function injectContent(html,archive=data()){
  if(at<0)throw Error('Unexpected native shell ending');
  return html.slice(0,at)+'<link rel="stylesheet" href="/Naxxramas-Resource-Hub/patch-notes/preview.css"><script>window.addEventListener("load",()=>setTimeout(()=>{const script=document.createElement("script");script.src="/Naxxramas-Resource-Hub/patch-notes/preview.js";document.head.append(script);},0),{once:true});</script>'+html.slice(at);
 }
-module.exports={fixture,injectContent,injectPublicNavigation,adaptLoader,presentationSource};
+module.exports={fixture,injectContent,injectPublicNavigation,adaptLoader,presentationSource,legacyLoader};

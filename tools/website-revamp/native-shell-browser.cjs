@@ -23,7 +23,7 @@ async function verifyPublicNav(page){
  assert.deepEqual(top,['Patch Notes','Optional Patches']);
 }
 async function run(){
- const source=bundle(),loader=fs.readFileSync('patches/index.html','utf8'),rootLoader=fs.readFileSync('index.html','utf8'),presentation=presentationSource(),css=fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8'),browser=await chromium.launch({headless:true});
+ const source=bundle(),loader=fs.readFileSync('patches/index.html','utf8'),rootLoader=fs.readFileSync('index.html','utf8'),changeLoader=fs.readFileSync('change-notes/index.html','utf8'),presentation=presentationSource(),css=fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8'),browser=await chromium.launch({headless:true});
  try{
  for(const width of [1440,390]){
  const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
@@ -31,7 +31,7 @@ async function run(){
    await ctx.route('**/*',async route=>{
     const u=new URL(route.request().url());
     if(u.origin!==origin||!u.pathname.startsWith(prefix)||!['GET','HEAD'].includes(route.request().method()))return route.abort();
-    const response=fixture(u.href,loader,rootLoader,css,'window.__isolatedPreviewDispose='+source+';',presentation);
+    const response=fixture(u.href,loader,rootLoader,css,'window.__isolatedPreviewDispose='+source+';',presentation,{changeLoader});
     if(response)return route.fulfill({...response,contentType:response.contentType||'text/html; charset=utf-8'});
     try{
      let p=path.resolve(root,decodeURIComponent(u.pathname.slice(prefix.length)));

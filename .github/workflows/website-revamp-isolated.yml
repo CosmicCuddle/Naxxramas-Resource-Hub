@@ -110,3 +110,8 @@ jobs:
         run: |
           git diff --exit-code c898f0f9a057f492608ad6d2d0b24cb2e8c6497b HEAD -- index.html site-content.html patches change-notes new-players rules apply assets
           node assets/tests/easy-save-public-browser.test.cjs
+
+      - name: Controlled candidate Easy Save route integration
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/easy-save-integration-browser.cjs
