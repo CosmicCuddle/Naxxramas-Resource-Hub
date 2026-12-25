@@ -51,7 +51,12 @@ jobs:
           test "$(git -C "$TMP/restored" rev-parse HEAD)" = "$BASE"
           test "$(git -C "$TMP/restored" rev-parse HEAD^{tree})" = "$TREE"
           test -z "$(git -C "$TMP/restored" status --porcelain)"
-          git clone --no-local --no-checkout . "$TMP/rollback"
+          # Fetch the explicit remote-tracking rollback ref into an independent
+          # repository. A normal local clone only imports source local heads.
+          git init -q "$TMP/rollback"
+          git -C "$TMP/rollback" fetch --no-tags "$PWD" refs/remotes/origin/rollback/website-live-trial-r2-2026-12-25:refs/heads/verified-rollback
+          test "$(git -C "$TMP/rollback" rev-parse refs/heads/verified-rollback)" = "$ROLLBACK"
+          git -C "$TMP/rollback" fsck --full
           git -C "$TMP/rollback" checkout --detach "$RELEASE"
           git -C "$TMP/rollback" merge --ff-only "$ROLLBACK"
           test "$(git -C "$TMP/rollback" rev-parse HEAD^{tree})" = "$TREE"
