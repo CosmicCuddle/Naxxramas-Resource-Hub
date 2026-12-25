@@ -119,7 +119,13 @@ async function run(){
  await firstCard.locator('[data-patch-expand="true"]').click();
  assert.equal(await firstCard.locator('.unified-change-details[open]').count(),await allChanges.count());
  await firstCard.locator('[data-patch-expand="false"]').click();
- const deepId=await firstCard.locator('.unified-change-section .legacy-anchor').first().getAttribute('id');
+ // Clicking the same heading again must reveal it even without hashchange.
+ await firstHeading.click();
+ await page.waitForFunction(id=>!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),headingTarget);
+ await firstCard.locator('[data-patch-expand="false"]').click();
+ // A distinct fragment is required for the hashchange case.
+ const deepId=await firstCard.locator('.unified-change-section .legacy-anchor').evaluateAll((els,previous)=>els.map(el=>el.id).find(id=>id!==previous),headingTarget);
+ assert.ok(deepId&&deepId!==headingTarget);
  await page.evaluate(id=>{location.hash=id;},deepId);
  await page.waitForFunction(id=>!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),deepId);
  await firstCard.locator('[data-patch-expand="true"]').click();
@@ -133,16 +139,27 @@ async function run(){
  }
  assert.equal(result.overflow,false);
  await page.locator('#patch-query').fill('ZZZ_FIXTURE_NOT_PRESENT');
- assert.equal(await page.locator('#patch-count').textContent(),'0 matching records');
+ assert.equal(await page.locator('#patch-count').textContent(),'0 matching changes');
  await page.locator('#patch-query').fill('Wrack Shadow Mastery');
  await page.locator('#patch-scope').selectOption('current');
+ await page.locator('.unified-advanced-search > summary').click();
  await page.locator('#patch-version').selectOption('historical-1.0.6.8.4');
  assert.ok(await page.locator('#patch-results a').count()>0);
  await page.locator('#patch-results a').first().click();
  assert.ok(await page.evaluate(()=>!!document.getElementById(location.hash.slice(1))));
  assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
  await page.locator('#patch-query').fill('');
+ await page.locator('#patch-category').selectOption('classes-abilities');
+ await page.locator('#patch-update-type').selectOption('server-client');
+ assert.equal(await page.locator('#patch-results a').count(),2);
+ assert.equal(await page.locator('#patch-results a').first().evaluate(a=>!!document.getElementById(new URL(a.href).hash.slice(1))),true);
+ await page.locator('#patch-category').selectOption('unknown');
+ await page.locator('#patch-update-type').selectOption('unknown');
  await page.locator('#patch-scope').selectOption('archive');
+ assert.equal(await page.locator('#patch-results a').count(),20);
+ await page.locator('#patch-more').click();
+ assert.equal(await page.locator('#patch-results a').count(),40);
+ await page.locator('#patch-clear').click();
  assert.equal(await page.locator('#patch-results a').count(),0);
  assert.equal(await page.locator('#patch-results').isVisible(),false);
  const layout=await page.evaluate(()=>{

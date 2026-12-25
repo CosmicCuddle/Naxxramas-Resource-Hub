@@ -189,3 +189,11 @@ body.runeforged-steel-ui #unified-patch-preview .unified-release-index > a:hover
 #unified-patch-preview .unified-change-details[open] > summary {border-bottom:1px solid #40372d;background:#181511}
 #unified-patch-preview .unified-change-body {padding:10px 12px;min-width:0;overflow-wrap:anywhere}
 #unified-patch-preview .unified-change-body > details {margin:8px 0;color:#bcb4a5}
+
+#unified-patch-preview .unified-advanced-search {margin:12px 0 0;color:#bcb4a5;font-size:12px}
+#unified-patch-preview .unified-advanced-search > summary {cursor:pointer}
+#unified-patch-preview .unified-advanced-search > .unified-search-fields {margin-top:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#unified-patch-preview .unified-search-actions {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#unified-patch-preview #patch-results a small {display:block;color:#a9a39a;font-size:11px;margin-top:4px}
+#unified-patch-preview #patch-more {margin-top:10px}
+#unified-patch-preview :is(#patch-clear,#patch-more)[hidden] {display:none!important}

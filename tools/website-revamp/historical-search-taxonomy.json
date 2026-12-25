@@ -1,0 +1,132 @@
+{
+  "categories": [
+    [
+      "general",
+      "General"
+    ],
+    [
+      "new-content",
+      "New Content"
+    ],
+    [
+      "classes-abilities",
+      "Classes & Abilities"
+    ],
+    [
+      "races-racials",
+      "Races & Racials"
+    ],
+    [
+      "dungeons",
+      "Dungeons"
+    ],
+    [
+      "raids",
+      "Raids"
+    ],
+    [
+      "quests-storylines",
+      "Quests & Storylines"
+    ],
+    [
+      "world-exploration",
+      "World & Exploration"
+    ],
+    [
+      "world-events",
+      "World Events"
+    ],
+    [
+      "individual-progression",
+      "Individual Progression"
+    ],
+    [
+      "playerbots",
+      "Playerbots"
+    ],
+    [
+      "altbots-multibot",
+      "Altbots & MultiBot"
+    ],
+    [
+      "pets-summons",
+      "Pets & Summons"
+    ],
+    [
+      "professions",
+      "Professions"
+    ],
+    [
+      "items-equipment",
+      "Items & Equipment"
+    ],
+    [
+      "economy-vendors",
+      "Economy & Vendors"
+    ],
+    [
+      "pvp-honor",
+      "PvP & Honor"
+    ],
+    [
+      "character-services",
+      "Character Services"
+    ],
+    [
+      "modules-systems",
+      "Modules & Systems"
+    ],
+    [
+      "quality-of-life",
+      "Quality of Life"
+    ],
+    [
+      "client-updates",
+      "Client Updates"
+    ],
+    [
+      "bug-fixes",
+      "Bug Fixes"
+    ],
+    [
+      "technical-infrastructure",
+      "Technical & Infrastructure"
+    ],
+    [
+      "security-integrity",
+      "Security & Integrity"
+    ],
+    [
+      "unknown",
+      "Unclassified historical change"
+    ]
+  ],
+  "updateTypes": [
+    [
+      "server",
+      "Server"
+    ],
+    [
+      "client",
+      "Client"
+    ],
+    [
+      "server-client",
+      "Server & Client"
+    ],
+    [
+      "unknown",
+      "Historical update type unknown"
+    ]
+  ],
+  "editorial": {
+    "warlock-wrack": {
+      "category": "classes-abilities",
+      "updateType": "server-client"
+    },
+    "shaman-rockbiter": {
+      "category": "classes-abilities",
+      "updateType": "server-client"
+    }
+  }
+}

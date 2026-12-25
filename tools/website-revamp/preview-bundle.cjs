@@ -1,5 +1,5 @@
 'use strict';
-const {mountPreview,previewInputs,mount,matchRecords,bindLocalLinks}=require('./preview-mount.cjs');
+const {mountPreview,previewInputs,mount,matchChanges,bindLocalLinks}=require('./preview-mount.cjs');
 // Only own the public preview; never replace a newer native editor render.
 function watchPreview(grid,eligible,create,observed){
  const Observer=grid.ownerDocument.defaultView.MutationObserver;
@@ -38,6 +38,6 @@ function publicPreviewEligible(grid){
 }
 function bundle(inputs=previewInputs()){
  const json=JSON.stringify({html:inputs.html}).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
- return '(function(){ "use strict"; const inputs='+json+'; if(typeof __naxxPatchSearchData!=="function")throw Error("Shared patch index unavailable"); const data=__naxxPatchSearchData(); const grid=document.getElementById("resourceGrid"); if(!grid)throw Error("Native grid unavailable"); const eligible=()=>('+publicPreviewEligible.toString()+')(grid); const create=()=>('+mountPreview.toString()+')(grid,inputs.html,data,('+mount.toString()+'),('+matchRecords.toString()+'),('+bindLocalLinks.toString()+')); return ('+watchPreview.toString()+')(grid,eligible,create,[document.body,document.getElementById("publicSite"),document.getElementById("adminArea")]); })()';
+ return '(function(){ "use strict"; const inputs='+json+'; if(typeof __naxxPatchSearchData!=="function")throw Error("Shared patch index unavailable"); const data=__naxxPatchSearchData(); const grid=document.getElementById("resourceGrid"); if(!grid)throw Error("Native grid unavailable"); const eligible=()=>('+publicPreviewEligible.toString()+')(grid); const create=()=>('+mountPreview.toString()+')(grid,inputs.html,data,('+mount.toString()+'),('+matchChanges.toString()+'),('+bindLocalLinks.toString()+')); return ('+watchPreview.toString()+')(grid,eligible,create,[document.body,document.getElementById("publicSite"),document.getElementById("adminArea")]); })()';
 }
 module.exports={bundle,watchPreview,publicPreviewEligible};

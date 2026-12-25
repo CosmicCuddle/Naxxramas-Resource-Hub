@@ -1,7 +1,7 @@
 'use strict';
 const {render}=require('./native-render.cjs');
 const {payload,mount}=require('./search-controls.cjs');
-const {matchRecords}=require('./display-search.cjs');
+const {matchChanges}=require('./change-search.cjs');
 const {bindLocalLinks}=require('./local-navigation.cjs');
 function mountPreview(grid,html,data,mountSearch,matcher,bindLinks){
  if(!grid||grid.id!=='resourceGrid')throw Error('Expected native resource grid');
@@ -29,4 +29,4 @@ function mountPreview(grid,html,data,mountSearch,matcher,bindLinks){
  };
 }
 function previewInputs(){return {html:render(),data:payload()};}
-module.exports={mountPreview,previewInputs,mount,matchRecords,bindLocalLinks};
+module.exports={mountPreview,previewInputs,mount,matchChanges,bindLocalLinks};

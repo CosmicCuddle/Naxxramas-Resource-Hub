@@ -15,3 +15,20 @@ test('canonical text searchable through old reference',()=>{
 });
 test('approved editorial text searchable',()=>assert.ok(searchDisplay(d,{query:'Wrack Shadow Mastery',scope:'current',current:'historical-1.0.6.8.4'}).length));
 test('no matches returns empty results',()=>assert.deepEqual(searchDisplay(d,{query:'ZZZ_FIXTURE_NOT_PRESENT'}),[]));
+
+test('individual change targets are public, stable and resolve in rendered archive',()=>{
+ const {indexChanges,matchChanges}=require('./change-search.cjs');
+ const {render}=require('./native-render.cjs');
+ const data=indexChanges(d),html=render(d);
+ assert.ok(data.changes.length>300);
+ assert.equal(new Set(data.changes.map(c=>c.releaseId+':'+c.target)).size,data.changes.length);
+ for(const c of data.changes)assert.ok(html.includes('id="'+c.target+'"'),c.target);
+ const wrack=matchChanges(data,{query:'Wrack Shadow Mastery',scope:'current',current:'historical-1.0.6.8.4',category:'classes-abilities',updateType:'server-client'});
+ assert.equal(wrack[0].target,'warlock-wrack');
+ const pilot=matchChanges(data,{scope:'current',current:'historical-1.0.6.8.4',category:'classes-abilities',updateType:'server-client'});
+ assert.deepEqual(pilot.map(x=>x.target).sort(),['shaman-rockbiter','warlock-wrack']);
+ assert.ok(matchChanges(data,{category:'unknown',updateType:'unknown'}).length>300);
+ assert.equal(data.changes.filter(c=>c.category!=='unknown').length,2);
+ assert.equal(data.changes.filter(c=>c.updateType!=='unknown').length,2);
+ assert.deepEqual(matchChanges(data,{query:'ZZZ_FIXTURE_NOT_PRESENT'}),[]);
+});

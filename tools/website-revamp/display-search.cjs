@@ -1,10 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {display}=require('./approved-display.cjs');
+const {indexChanges}=require('./change-search.cjs');
 function indexDisplay(d=display()){
  assert.equal(d.canPublish,false);
  const records=new Map(d.releases.flatMap(v=>v.records.map(r=>[r.id,r])));
- return {releases:d.releases.map(v=>({id:v.releaseId,version:v.version})),records:d.releases.flatMap(v=>v.records.map(r=>{
+ return {...indexChanges(d),releases:d.releases.map(v=>({id:v.releaseId,version:v.version})),records:d.releases.flatMap(v=>v.records.map(r=>{
   const canonical=r.displayReference?records.get(r.displayReference.recordId):r;
   assert.ok(canonical);
   const ids=new Set(canonical.sections.map(s=>s.id));
