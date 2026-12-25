@@ -1,6 +1,6 @@
 # Naxxramas unified Patch Notes — local review
 
-Status: development candidate; full loopback browser acceptance must pass before owner-ready designation. Not a production release.
+Status: first read-only review accepted on Linux Chromium at commit `00561dadaf93908b297e0924113f58d4131acdd3`, workflow [51787524998](https://github.com/CosmicCuddle/Naxxramas-Resource-Hub/actions/runs/51787524998). Not a production release. Use the direct Node command at the verified commit; the Windows convenience launcher quoting correction is subsequent and not yet physically tested.
 
 ## Requirements
 

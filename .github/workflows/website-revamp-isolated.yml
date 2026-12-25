@@ -118,6 +118,12 @@ jobs:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/easy-save-integration-browser.cjs
 
+      - name: Materialized candidate Easy Save acceptance
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+          NAXX_MATERIALIZED_EDITOR: '1'
+        run: node tools/website-revamp/easy-save-integration-browser.cjs
+
       - name: Cross-page navigation and guide compatibility
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright

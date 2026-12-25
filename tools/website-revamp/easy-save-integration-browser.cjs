@@ -4,6 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
 const {fixture,presentationSource}=require('./route-fixture.cjs');
 const {bundle}=require('./preview-bundle.cjs');
+const {assemble}=require('./assemble-preview.cjs');
+let candidate=null;
 const root=path.resolve(__dirname,'../..'),origin='https://cosmiccuddle.github.io',prefix='/Naxxramas-Resource-Hub/',url=origin+prefix;
 const head=cp.execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
 let remoteHead=head;
@@ -25,7 +27,7 @@ async function intercept(route){
   return route.abort();
  }
  if(u.origin===origin&&u.pathname.startsWith(prefix)){
-  const response=fixture(u.href,loader,rootLoader,css,preview,presentation,{changeLoader,interceptedEditorQA:true,crossPage});
+  const response=candidate?null:fixture(u.href,loader,rootLoader,css,preview,presentation,{changeLoader,interceptedEditorQA:true,crossPage});
   if(response)return route.fulfill({...response,contentType:response.contentType||'text/html; charset=utf-8'});
   if(corruptRulesOnce&&u.pathname===prefix+'rules/content.html'){
    corruptRulesOnce=false;corruptionCount++;
@@ -33,8 +35,9 @@ async function intercept(route){
    bytes[0]^=1; // Same length, wrong fingerprint. Never write to disk.
    return route.fulfill({body:bytes,contentType:'text/html; charset=utf-8'});
   }
-  let file=path.resolve(root,decodeURIComponent(u.pathname.slice(prefix.length)));
-  if(file!==root&&!file.startsWith(root+path.sep))return route.abort();
+  const servingRoot=candidate?candidate.out:root;
+  let file=path.resolve(servingRoot,decodeURIComponent(u.pathname.slice(prefix.length)));
+  if(file!==servingRoot&&!file.startsWith(servingRoot+path.sep))return route.abort();
   try{if(fs.statSync(file).isDirectory())file=path.join(file,'index.html');return route.fulfill({path:file,contentType:types[path.extname(file)]||'application/octet-stream'});}catch(_){return route.fulfill({status:404,body:'Not found'});}
  }
  if(u.hostname==='tally.so')return route.fulfill({status:200,contentType:u.pathname.endsWith('.js')?'text/javascript':'text/html',body:u.pathname.endsWith('.js')?'window.Tally={loadEmbeds(){}};':'<!doctype html><p>QA only</p>'});
@@ -47,6 +50,7 @@ async function run(){
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'naxx-public-qa-'));
  try{
+  if(process.env.NAXX_MATERIALIZED_EDITOR==='1'){candidate=assemble();console.log('Editor QA serving materialized static candidate: '+candidate.manifest.developmentCommit);}
   const ctx=await browser.newContext({serviceWorkers:'block',acceptDownloads:true,viewport:{width:1440,height:1000}});
   await ctx.route('**/*',intercept);
   const page=await ctx.newPage();page.setDefaultTimeout(90000);
@@ -185,6 +189,6 @@ async function run(){
   assert.deepEqual(await page.evaluate(()=>NaxxEasySaveSession.load()),previous,'Rejected operations changed saved draft');
   assert.equal(deniedWrites,0,'Unexpected non-read request');
   console.log('PASS: candidate canonical login, both native historical record round-trips, exact source ownership and full record equality, saved draft recovery, clean visitor, ZIP integrity, stale revision rejection, public exit, editor reentry, same-size fingerprint failure recovery and rejected stale/unknown-source operations.');
- }finally{await browser.close();fs.rmSync(temp,{recursive:true,force:true});}
+ }finally{await browser.close();fs.rmSync(temp,{recursive:true,force:true});if(candidate)fs.rmSync(candidate.parent,{recursive:true,force:true});}
 }
 run().catch(e=>{console.error('Controlled Easy Save browser test failed:',String(e.message).split('\n')[0]);console.error(String(e.stack||'').split('\n').find(l=>l.includes('easy-save-integration-browser.cjs:'))||'No test location reported');process.exitCode=1;});
