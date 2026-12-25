@@ -13,6 +13,8 @@ async function verifyPublicNav(page){
   return {count:patches.length,label:patches[0]?.querySelector('.nav-button-main > span:last-child')?.textContent.trim(),old:root.querySelectorAll('button[data-section="Change Notes"]').length,optional:root.querySelectorAll('button[data-section="Optional Patches"]').length};
  }));
  for(const n of nav)assert.deepEqual(n,{count:1,label:'Patch Notes',old:0,optional:1});
+ const top=await page.locator('[aria-label="Updates menu"] .wh-pro-dropdown-item').evaluateAll(buttons=>buttons.filter(b=>getComputedStyle(b).display!=='none').map(b=>[...b.querySelectorAll('.wh-pro-dropdown-text > span')].filter(t=>getComputedStyle(t).display!=='none').map(t=>t.textContent.trim()).join('')));
+ assert.deepEqual(top,['Patch Notes','Optional Patches']);
 }
 async function run(){
  const source=bundle(),loader=fs.readFileSync('patches/index.html','utf8'),content=fs.readFileSync('patches/content.html','utf8'),update=fs.readFileSync('patches/update-1.0.6.8.4.json','utf8'),css=fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8'),browser=await chromium.launch({headless:true});
@@ -138,8 +140,20 @@ async function run(){
  await page.locator('#searchInput').fill('the');
  await page.locator('#globalSearchResults .global-search-result').first().waitFor({state:'visible'});
  assert.ok(await page.locator('#globalSearchResults .global-search-result').count()<=50);
+ await page.goto(origin+prefix,{waitUntil:'load',timeout:90000});
+ await verifyPublicNav(page);
+ if(width===1440){
+  await page.locator('[data-pro-nav="updates"]').hover();
+  await page.locator('[aria-label="Updates menu"] button[onclick="showSection(\'Patches\')"]').click();
+ }else{
+  await page.locator('.mobile-top button').first().click();
+  await page.locator('#mobileNav button[data-section="Patches"]').click();
+ }
+ await page.waitForURL(u=>u.pathname===prefix+'patch-notes/',{timeout:90000});
+ await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
+ await verifyPublicNav(page);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true,publicSidebarVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true,publicSidebarVerified:true,publicDropdownVerified:true,publicMenuNavigationVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
