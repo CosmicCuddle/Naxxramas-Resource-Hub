@@ -1,0 +1,88 @@
+name: Prepare isolated live-trial release tree
+on:
+  push:
+    branches: [prep/website-live-trial-2026-12-25]
+    paths: ['.github/workflows/prepare-live-trial.yml']
+permissions:
+  contents: read
+concurrency:
+  group: website-live-trial-preparation
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/prep/website-live-trial-2026-12-25'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify inputs and construct strictly limited release commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c898f0f9a057f492608ad6d2d0b24cb2e8c6497b
+          DEV=b545df2391cf7add709a1f54feb27259ba618d62
+          RELEASE=refs/heads/release/website-live-trial-2026-12-25
+          BACKUP=refs/heads/backup/website-before-revamp-2026-12-25
+          test "$(git rev-parse HEAD^)" = "$DEV"
+          test "$(git diff --name-only "$DEV" HEAD)" = ".github/workflows/prepare-live-trial.yml"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin "$BACKUP" | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin "$RELEASE" | cut -f1)" = "$BASE"
+          ROOT="$(mktemp -d)"
+          trap 'git worktree remove --force "$ROOT/release" >/dev/null 2>&1 || true; rm -rf "$ROOT"' EXIT
+          git worktree add --detach "$ROOT/release" "$BASE"
+          export RELEASE_WORKTREE="$ROOT/release"
+          node <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+          const {assemble}=require('./tools/website-revamp/assemble-preview.cjs');
+          // Exact SHA-256 manifest of the tested overlay in workflow 51811275070.
+          const expected={
+           'apply/index.html':'28dcb52f9e28a8904beca71b724934684d71403b4b332bea43b98ff5ba5be386',
+           'assets/naxx-three-page-bootstrap.js':'0c0e01e30f73699229eba7dd1786c421c82a7ff22c7f8fd27beee3ed88bab099',
+           'change-notes/index.html':'cdd2478cbfa3bddbaef03d682d074e5669eb88c0d4f32535fd66436f6d26af8f',
+           'index.html':'c8e576da9638d0cf9388fe66f5a4250bffce6b57da61cec0ba138de574831135',
+           'new-players/index.html':'47684db5d7d0f5970df89eb9be2168098dd319d60c0f6780b8574839d385bbe4',
+           'patches/index.html':'722c3d12fc2a6b0ccb7ed5b107e3a3da3afe162dd128fc8b0070d983714c3152',
+           'rules/index.html':'a92972389e5ef09025591942e01defcd7515500053c63e7585c5020d10936c80',
+           'talents/index.html':'1477482d4bbb945ecd6f5cd1680e4265e2d38040efd999c3df7ee91a16465263',
+           'patch-notes/index.html':'e55151d48ca4c24ad8b81f28ab74f38ca322482d62e1a4ef78f49e34a0d298d9',
+           'patch-notes/presentation.js':'5850a77f28bb6d0f5c979bd25607b4caf67cb91df2a471477f5b51692f0c8dda',
+           'patch-notes/preview.css':'389bfd2b5d319207f1fe967b23a7b3a9ba678b4b7802a026e3383a1c6e9624ee',
+           'patch-notes/preview.js':'2c0a86201fee99976e550dab23eaaa4b8c8bae60c0c24a27ff704df9d81a4529'
+          };
+          const c=assemble(),root=process.env.RELEASE_WORKTREE;
+          try{
+           assert.equal(c.manifest.pinnedCommit,'c898f0f9a057f492608ad6d2d0b24cb2e8c6497b');
+           assert.equal(c.manifest.canPublish,false);
+           assert.deepEqual(Object.fromEntries(c.manifest.changes.map(x=>[x.path,x.sha256])),expected);
+           for(const [p,sha] of Object.entries(expected)){
+            const bytes=fs.readFileSync(path.join(c.out,p));
+            assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),sha);
+            const dest=path.join(root,p);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,bytes);
+           }
+           fs.writeFileSync(path.join(path.dirname(root),'expected-paths.txt'),Object.keys(expected).sort().join('\n')+'\n');
+           console.log('All 12 overlay files match exact accepted SHA-256 manifest.');
+          }finally{fs.rmSync(c.parent,{recursive:true,force:true});}
+          NODE
+          cd "$ROOT/release"
+          git add -- apply/index.html assets/naxx-three-page-bootstrap.js change-notes/index.html index.html new-players/index.html patches/index.html rules/index.html talents/index.html patch-notes/
+          git diff --cached --name-only | LC_ALL=C sort > "$ROOT/actual-paths.txt"
+          diff -u "$ROOT/expected-paths.txt" "$ROOT/actual-paths.txt"
+          git diff --cached --exit-code -- site-content.html patches/content.html change-notes/content.html patches/update-1.0.6.8.4.json change-notes/update-1.0.6.8.4.json new-players/content.html rules/content.html apply/content.html .github
+          git -c user.name=CosmicCuddle -c user.email=CosmicCuddle@users.noreply.github.com commit -m "Prepare reviewed unified Patch Notes live trial"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin "$BACKUP" | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin "$RELEASE" | cut -f1)" = "$BASE"
+          git push origin "HEAD:$RELEASE"
+          test "$(git ls-remote origin "$RELEASE" | cut -f1)" = "$(git rev-parse HEAD)"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          printf 'Prepared release commit: %s\nRelease tree: %s\nMain unchanged: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$BASE"
