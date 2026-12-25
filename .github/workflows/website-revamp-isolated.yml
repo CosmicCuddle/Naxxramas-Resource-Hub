@@ -115,3 +115,8 @@ jobs:
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/easy-save-integration-browser.cjs
+
+      - name: Paired offline visual and performance comparison
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/compare-preview-browser.cjs
