@@ -48,7 +48,6 @@
       }).join("");
       html=html.slice(0,end)+scriptTags+(editor?editor.scripts():"")+html.slice(end);
       if(editor)await editor.ready(guideMarkup);
-      if(!editor?.editing)html=window.NaxxRevampPresentation.render(html,false);
       document.open();document.write(html);document.close();
     })
     .catch(function(error){

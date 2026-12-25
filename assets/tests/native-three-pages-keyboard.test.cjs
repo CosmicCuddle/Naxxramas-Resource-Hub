@@ -4,7 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),http
 const root=path.resolve(__dirname,"../.."),pause=ms=>new Promise(ok=>setTimeout(ok,ms));
 function chrome(){for(const n of ["google-chrome","google-chrome-stable","chromium","chromium-browser"]){const x=cp.spawnSync("which",[n],{encoding:"utf8"});if(x.status===0)return x.stdout.trim();}throw Error("Chrome missing");}
 function serve(req,res){
- const rel=decodeURIComponent(new URL(req.url,"http://127.0.0.1").pathname).replace(/^\/Naxxramas-Resource-Hub(?=\/|$)/,"").replace(/^\/+/,"");
+ const rel=decodeURIComponent(new URL(req.url,"http://127.0.0.1").pathname).replace(/^\/+/,"");
  let file=path.resolve(root,rel);
  if(file!==root&&!file.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}
  try{if(fs.statSync(file).isDirectory())file=path.join(file,"index.html");
@@ -92,7 +92,7 @@ async function mobile(browser,base){
 }
 (async()=>{
  const server=http.createServer(serve);await new Promise(ok=>server.listen(0,"127.0.0.1",ok));
- try{const browser=chrome(),base="http://127.0.0.1:"+server.address().port+"/Naxxramas-Resource-Hub/";
+ try{const browser=chrome(),base="http://127.0.0.1:"+server.address().port+"/";
   await desktop(browser,base);await mobile(browser,base);
   console.log("PASS: desktop and mobile keyboard controls, without deployment or Tally");
  }finally{await new Promise(ok=>server.close(ok));}
