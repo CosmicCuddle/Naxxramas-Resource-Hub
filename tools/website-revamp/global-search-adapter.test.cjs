@@ -24,3 +24,22 @@ test('canonical destination and unrelated fallback',()=>{
  assert.equal(destination({kind:'resource'},'https://offline.invalid'),null);
  assert.throws(()=>destination({kind:'unifiedPatch',target:'../bad'},'https://offline.invalid'));
 });
+
+test('global hook exposes a single reusable search dataset to both interfaces',()=>{
+ const vm=require('node:vm'),{injectGlobalSearch}=require('./global-search-hook.cjs');
+ const context=vm.createContext({});
+ const original='function buildGlobalSearchIndex(){return [{section:"Optional Patches"}];}\nfunction openGlobalSearchResult(index){return index;}';
+ const source=injectGlobalSearch(original,archive);
+ new vm.Script(source).runInContext(context);
+ assert.equal(vm.runInContext('__naxxPatchSearchData()===__naxxPatchSearchData()',context),true);
+ assert.deepEqual(JSON.parse(JSON.stringify(context.__naxxPatchSearchData())),archive);
+ assert.deepEqual(JSON.parse(JSON.stringify(context.buildGlobalSearchIndex())),mergeIndex([{section:'Optional Patches'}],archive));
+ assert.equal(context.openGlobalSearchResult?typeof context.openGlobalSearchResult:'missing','function');
+});
+test('preview bundle consumes shared search data without serializing a second index',()=>{
+ const vm=require('node:vm'),{bundle}=require('./preview-bundle.cjs');
+ const source=bundle({html:'<section id="unified-patch-preview"></section>',data:{records:[{haystack:'UNIQUE_QA_SEARCH_PAYLOAD'}]}});
+ assert.ok(source.includes('__naxxPatchSearchData()'));
+ assert.ok(!source.includes('UNIQUE_QA_SEARCH_PAYLOAD'));
+ assert.doesNotThrow(()=>new vm.Script(source));
+});
