@@ -29,13 +29,22 @@ function injectPublicNavigation(html){
    'function navigationDisplayLabel(key){\n  if(key==="Patches" && !isVisualAdminMode() && !isAdminMode()) return "Patch Notes";'],
   ['function getSectionHeading(sec){',
    'function getSectionHeading(sec){\n  if(sec==="Patches" && !isVisualAdminMode() && !isAdminMode()) return "Patch Notes";'],
-  ['"Patches":"patches/"','"Patches":"patch-notes/"']
+  ['"Patches":"patches/"','"Patches":"patch-notes/"'],
+  ['data-pro-nav="updates" onclick="showSection(\'Change Notes\')"',
+   'data-pro-nav="updates" onclick="showSection((isVisualAdminMode()||isAdminMode())?\'Change Notes\':\'Patches\')"'],
+  ['class="wh-pro-dropdown-item" onclick="showSection(\'Change Notes\')"',
+   'class="wh-pro-dropdown-item unified-legacy-menu" onclick="showSection(\'Change Notes\')"'],
+  ['<span>Patches</span><small>Main patch downloads and instructions.</small>',
+   '<span class="unified-legacy-menu">Patches</span><small class="unified-legacy-menu">Main patch downloads and instructions.</small><span class="unified-public-menu">Patch Notes</span><small class="unified-public-menu">Release notes, changes and patch downloads.</small>']
  ];
  for(const [before,after] of changes){
   if(html.split(before).length!==2)throw Error('Unexpected native navigation source: '+before.slice(0,60));
   html=html.replace(before,()=>after);
  }
- return html;
+ const css='<style id="unified-public-navigation">body:not(.visual-admin-active) .unified-legacy-menu{display:none!important}body.visual-admin-active .unified-public-menu{display:none!important}</style>';
+ const at=html.toLowerCase().lastIndexOf('</head>');
+ if(at<0)throw Error('Unexpected native head ending');
+ return html.slice(0,at)+css+html.slice(at);
 }
 function injectContent(html){
  html=injectPublicNavigation(injectGlobalSearch(html));
