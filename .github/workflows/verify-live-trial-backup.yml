@@ -1,0 +1,70 @@
+name: Verify live trial backup and exact rollback
+on:
+  push:
+    branches: [prep/website-live-trial-2026-12-25]
+    paths: ['.github/workflows/verify-live-trial-backup.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/prep/website-live-trial-2026-12-25'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Rehearse full-history backup and revised rollback; tag original only
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c898f0f9a057f492608ad6d2d0b24cb2e8c6497b
+          TREE=e93b574d4e536a74fe5253a6686ae23191814e18
+          RELEASE=2328010dff00022a3764d6784a94cfcebbd27b77
+          ROLLBACK=91cac70149442df7783103fe1c35d2624913cb6f
+          BACKUP=refs/heads/backup/website-before-revamp-2026-12-25
+          TRIAL=refs/heads/release/website-live-trial-2026-12-25
+          RESTORE=refs/heads/rollback/website-live-trial-r2-2026-12-25
+          TAG=website-before-revamp-2026-12-25
+          check_refs() {
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+            test "$(git ls-remote origin "$BACKUP" | cut -f1)" = "$BASE"
+            test "$(git ls-remote origin "$TRIAL" | cut -f1)" = "$RELEASE"
+            test "$(git ls-remote origin "$RESTORE" | cut -f1)" = "$ROLLBACK"
+          }
+          check_refs
+          test "$(git rev-parse "$BASE^{tree}")" = "$TREE"
+          test "$(git rev-parse "$ROLLBACK^")" = "$RELEASE"
+          test "$(git rev-parse "$ROLLBACK^{tree}")" = "$TREE"
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          git bundle create "$TMP/original.bundle" refs/remotes/origin/backup/website-before-revamp-2026-12-25
+          git bundle verify "$TMP/original.bundle"
+          (cd "$TMP" && sha256sum original.bundle > original.sha256 && sha256sum -c original.sha256)
+          git init -q "$TMP/restored"
+          git -C "$TMP/restored" fetch "$TMP/original.bundle" refs/remotes/origin/backup/website-before-revamp-2026-12-25
+          git -C "$TMP/restored" checkout --detach FETCH_HEAD
+          git -C "$TMP/restored" fsck --full
+          test "$(git -C "$TMP/restored" rev-parse HEAD)" = "$BASE"
+          test "$(git -C "$TMP/restored" rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git -C "$TMP/restored" status --porcelain)"
+          git clone --no-local --no-checkout . "$TMP/rollback"
+          git -C "$TMP/rollback" checkout --detach "$RELEASE"
+          git -C "$TMP/rollback" merge --ff-only "$ROLLBACK"
+          test "$(git -C "$TMP/rollback" rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git -C "$TMP/rollback" status --porcelain)"
+          check_refs
+          EXISTING="$(git ls-remote origin "refs/tags/$TAG" | cut -f1)"
+          if [ -z "$EXISTING" ]; then
+            git tag "$TAG" "$BASE"
+            git push origin "refs/tags/$TAG:refs/tags/$TAG"
+          else
+            test "$EXISTING" = "$BASE"
+          fi
+          test "$(git ls-remote origin "refs/tags/$TAG" | cut -f1)" = "$BASE"
+          check_refs
+          echo "PASS: full-history bundle independently restored; revised rollback exact tree; original tag verified; main unchanged."
+          echo "Backup contents not uploaded; disposable runner copies removed. Owner-held backup verification remains separate."
