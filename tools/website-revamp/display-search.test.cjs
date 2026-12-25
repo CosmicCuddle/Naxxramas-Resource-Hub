@@ -32,3 +32,11 @@ test('individual change targets are public, stable and resolve in rendered archi
  assert.equal(data.changes.filter(c=>c.updateType!=='unknown').length,2);
  assert.deepEqual(matchChanges(data,{query:'ZZZ_FIXTURE_NOT_PRESENT'}),[]);
 });
+
+test('multiword search is tokenized and stable target IDs are searchable',()=>{
+ const {matchChanges}=require('./change-search.cjs');
+ const data={categories:[],updateTypes:[],changes:[{releaseId:'fixture',version:'1.0.0.0.1',title:'Wrack',target:'wrack-fixture',sections:['Patches'],category:'unknown',updateType:'unknown',haystack:'wrack-fixture shadow talent mastery'}]};
+ assert.equal(matchChanges(data,{query:'shadow mastery'})[0].target,'wrack-fixture');
+ assert.equal(matchChanges(data,{query:'wrack-fixture'})[0].target,'wrack-fixture');
+ assert.equal(matchChanges(data,{query:'mastery shadow'})[0].target,'wrack-fixture');
+});
