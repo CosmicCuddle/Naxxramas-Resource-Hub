@@ -97,8 +97,8 @@ async function run(){
  assert.equal(await page.locator('#unified-patch-preview').count(),1,'Preview root replaced by native rendering');
  assert.equal(await page.locator('#unified-patch-preview .unified-source-content').count(),12);
  assert.equal(await page.locator('#unified-patch-preview .unified-release-navigation').count(),7);
- assert.equal(await page.locator('#unified-patch-preview details:not(.unified-change-details)').count(),11,'Historical details missing from mounted preview');
- const original=page.locator('#unified-patch-preview details:not(.unified-change-details)').first();
+ assert.equal(await page.locator('#unified-patch-preview .unified-change-body > details').count(),11,'Historical details missing from mounted preview');
+ const original=page.locator('#unified-patch-preview .unified-change-body > details').first();
  await original.locator('summary').click();
  assert.equal(await original.evaluate(el=>el.open),true);
  await original.locator('summary').click();
@@ -128,8 +128,14 @@ async function run(){
  assert.ok(deepId&&deepId!==headingTarget);
  await page.evaluate(id=>{location.hash=id;},deepId);
  await page.waitForFunction(id=>!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),deepId);
+ await firstCard.locator('[data-patch-expand="false"]').click();
+ await page.goBack();
+ await page.waitForFunction(id=>decodeURIComponent(location.hash.slice(1))===id&&!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),headingTarget);
+ await firstCard.locator('[data-patch-expand="false"]').click();
+ await page.goForward();
+ await page.waitForFunction(id=>decodeURIComponent(location.hash.slice(1))===id&&!!document.getElementById(id)?.closest('.unified-change-section')?.querySelector(':scope > details[open]'),deepId);
  await firstCard.locator('[data-patch-expand="true"]').click();
- console.log(JSON.stringify({width,expandCollapseVerified:true,headingTargetExpanded:true,legacyTargetExpanded:true}));
+ console.log(JSON.stringify({width,expandCollapseVerified:true,headingTargetExpanded:true,legacyTargetExpanded:true,fragmentHistoryVerified:true}));
  const anchors=await page.locator('#unified-patch-preview .legacy-anchor').evaluateAll(els=>els.map(el=>el.id));
  assert.equal(anchors.length,341);
  assert.equal(new Set(anchors).size,341);

@@ -132,7 +132,16 @@ jobs:
       - name: Materialized loopback review acceptance
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+          NAXX_VISUAL_DIR: ${{ runner.temp }}/naxx-visual-review
         run: node tools/website-revamp/local-review-browser.cjs
+
+      - name: Retain actual public-view screenshots for visual review
+        uses: actions/upload-artifact@v4
+        with:
+          name: naxx-unified-patch-visual-review
+          path: ${{ runner.temp }}/naxx-visual-review/*.png
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Paired offline visual and performance comparison
         env:

@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
 const {start}=require('./local-review.cjs');
 async function run(){
@@ -36,6 +36,22 @@ async function run(){
     await page.reload({waitUntil:'domcontentloaded',timeout:90000});
     await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
     assert.equal(await page.locator('#unified-patch-preview').count(),1);
+    // Capture only clean public views, without account data, forms or editor sessions.
+    if(process.env.NAXX_VISUAL_DIR){
+     const out=path.resolve(process.env.NAXX_VISUAL_DIR);
+     fs.mkdirSync(out,{recursive:true});
+     await page.goto(review.url+'patch-notes/',{waitUntil:'domcontentloaded',timeout:90000});
+     await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
+     await page.evaluate(()=>document.fonts.ready);
+     await page.screenshot({path:path.join(out,'patch-notes-landing-'+width+'.png'),animations:'disabled'});
+     await page.locator('#patch-query').fill('Wrack');
+     assert.ok(await page.locator('#patch-results a').count()>0);
+     await page.locator('.unified-search-panel').scrollIntoViewIfNeeded();
+     await page.screenshot({path:path.join(out,'patch-notes-search-'+width+'.png'),animations:'disabled'});
+     await page.locator('#patch-clear').click();
+     await page.locator('.unified-release-card').first().locator('h2').first().scrollIntoViewIfNeeded();
+     await page.screenshot({path:path.join(out,'patch-notes-reading-'+width+'.png'),animations:'disabled'});
+    }
     await page.goto(review.url+'new-players/',{waitUntil:'domcontentloaded',timeout:90000});
     await page.locator('[data-naxx-guide-content="new-players"]').waitFor({state:'attached',timeout:90000});
     await page.waitForFunction(()=>document.querySelector('#mainNav button[data-section="Patches"] .nav-button-main > span:last-child')?.textContent.trim()==='Patch Notes',null,{timeout:90000});
