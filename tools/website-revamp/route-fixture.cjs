@@ -1,22 +1,42 @@
 'use strict';
 const {injectGlobalSearch}=require('./global-search-hook.cjs');
+const {mergeIndex,destination,data}=require('./global-search-adapter.cjs');
 const {bundle}=require('./preview-bundle.cjs');
 const {legacyDestination}=require('./legacy-route.cjs');
-function fixture(url,loader,css,content,update,source=bundle()){
- const u=new URL(url),prefix='/Naxxramas-Resource-Hub/';
+const prefix='/Naxxramas-Resource-Hub/';
+function replaceOnce(text,before,after){
+ if(text.split(before).length!==2)throw Error('Unexpected loader marker: '+before);
+ return text.replace(before,()=>after);
+}
+function presentationSource(archive=data()){
+ const json=JSON.stringify(archive).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+ return '(function(){"use strict";const mergeIndex=('+mergeIndex.toString()+'),destination=('+destination.toString()+'),archive='+json+';const injectGlobalSearch=('+injectGlobalSearch.toString()+'),injectPublicNavigation=('+injectPublicNavigation.toString()+'),injectContent=('+injectContent.toString()+');window.NaxxRevampPresentation=Object.freeze({render:(html,canonical)=>canonical?injectContent(html,archive):injectPublicNavigation(injectGlobalSearch(html,archive))});})();';
+}
+function adaptLoader(loader,canonical){
+ const marker=canonical?'<script>\n(function(){':'<script>\n(function () {';
+ loader=replaceOnce(loader,marker,'<script src="'+prefix+'patch-notes/presentation.js"></script>\n'+marker);
+ if(canonical){
+  // Canonical presentation is not a new source owner. Use original paths,
+  // including the fallback for a loader without the Easy Save bootstrap.
+  loader=replaceOnce(loader,'var SOURCE="content.html";','var SOURCE="../patches/content.html";');
+  loader=replaceOnce(loader,'fetch("update-1.0.6.8.4.json"','fetch("../patches/update-1.0.6.8.4.json"');
+  const setup="var root=new URL('../',location.href),editor=window.NaxxEasySavePublicBootstrap?.setup(window,root,'patches');";
+  loader=replaceOnce(loader,setup,setup+"\n  if(editor?.editing){location.replace(new URL('patches/'+location.search+location.hash,root).href);return;}");
+ }
+ const ready='if(editor)await editor.ready();';
+ return replaceOnce(loader,ready,ready+'\n      if(!editor?.editing)html=window.NaxxRevampPresentation.render(html,'+canonical+');');
+}
+function fixture(url,loader,rootLoader,css,source=bundle(),presentation=presentationSource()){
+ const u=new URL(url);
  if(u.origin!=='https://offline.invalid')throw Error('Offline fixture only');
  const target=legacyDestination(u.href);
  if(target)return {status:200,body:'<!doctype html><meta charset="utf-8"><title>Patch Notes</title><script>const target=new URL('+JSON.stringify(target).replace(/</g,'\\u003c')+');target.hash=location.hash;location.replace(target.href);</script>'};
- if(u.pathname===prefix+'patch-notes/'){
-  // The native loader uses document.write; inject adapter into its content response instead.
-  const old="editor.source('patches/content.html','no-cache')";
-  if(loader.split(old).length!==2)throw Error('Unexpected native loader source');
-  return {status:200,body:loader.replace(old,"editor.source('patch-notes/content.html','no-cache')")};
- }
- if(u.pathname===prefix+'patch-notes/content.html')return {status:200,body:injectContent(content)};
- if(u.pathname===prefix+'patch-notes/update-1.0.6.8.4.json')return {status:200,contentType:'application/json',body:update};
+ if(u.pathname===prefix||u.pathname===prefix+'index.html')return {status:200,body:adaptLoader(rootLoader,false)};
+ if(u.pathname===prefix+'patch-notes/')return {status:200,body:adaptLoader(loader,true)};
+ if(u.pathname===prefix+'patch-notes/presentation.js')return {status:200,contentType:'text/javascript',body:presentation};
  if(u.pathname===prefix+'patch-notes/preview.js')return {status:200,contentType:'text/javascript',body:source};
  if(u.pathname===prefix+'patch-notes/preview.css')return {status:200,contentType:'text/css',body:css};
+ // Raw original source and note requests fall through to the native file server.
  return null;
 }
 // Keep native Patches/Change Notes keys and data intact. The public label
@@ -46,10 +66,10 @@ function injectPublicNavigation(html){
  if(at<0)throw Error('Unexpected native head ending');
  return html.slice(0,at)+css+html.slice(at);
 }
-function injectContent(html){
- html=injectPublicNavigation(injectGlobalSearch(html));
+function injectContent(html,archive=data()){
+ html=injectPublicNavigation(injectGlobalSearch(html,archive));
  const at=html.toLowerCase().lastIndexOf('</body>');
  if(at<0)throw Error('Unexpected native shell ending');
  return html.slice(0,at)+'<link rel="stylesheet" href="/Naxxramas-Resource-Hub/patch-notes/preview.css"><script>window.addEventListener("load",()=>setTimeout(()=>{const script=document.createElement("script");script.src="/Naxxramas-Resource-Hub/patch-notes/preview.js";document.head.append(script);},0),{once:true});</script>'+html.slice(at);
 }
-module.exports={fixture,injectContent,injectPublicNavigation};
+module.exports={fixture,injectContent,injectPublicNavigation,adaptLoader,presentationSource};
