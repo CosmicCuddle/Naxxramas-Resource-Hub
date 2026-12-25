@@ -36,6 +36,18 @@ function legacyLoader(loader,target){
  if(loader.split(marker).length!==2)throw Error('Unexpected native editor activation');
  return replaceOnce(loader,iife,iife+'\n  '+gate.replace('location.replace(target.href);','location.replace(target.href);return;'));
 }
+function adaptGuideEntry(html){
+ const marker='<script src="../assets/naxx-three-page-bootstrap.js?v=4"></script>';
+ return replaceOnce(html,marker,'<script src="'+prefix+'patch-notes/presentation.js"></script>\n'+marker);
+}
+function adaptGuideBootstrap(js){
+ const marker='if(editor)await editor.ready(guideMarkup);';
+ return replaceOnce(js,marker,marker+'\n      if(!editor?.editing)html=window.NaxxRevampPresentation.render(html,false);');
+}
+function adaptTalentEntry(html){
+ html=replaceOnce(html,'<a href="../patches/">Patch Notes</a>','<a href="../patch-notes/">Patch Notes</a>');
+ return replaceOnce(html,'<a href="../change-notes/">Change Notes</a>','');
+}
 function fixture(url,loader,rootLoader,css,source=bundle(),presentation=presentationSource(),options={}){
  const u=new URL(url);
  if(u.origin!=='https://offline.invalid'&&!(options.interceptedEditorQA===true&&u.origin==='https://cosmiccuddle.github.io'))throw Error('Offline fixture only');
@@ -50,6 +62,13 @@ function fixture(url,loader,rootLoader,css,source=bundle(),presentation=presenta
  if(u.pathname===prefix+'patch-notes/presentation.js')return {status:200,contentType:'text/javascript',body:presentation};
  if(u.pathname===prefix+'patch-notes/preview.js')return {status:200,contentType:'text/javascript',body:source};
  if(u.pathname===prefix+'patch-notes/preview.css')return {status:200,contentType:'text/css',body:css};
+ if(options.crossPage){
+  const relative=u.pathname.slice(prefix.length);
+  const guide=['new-players','rules','apply'].find(x=>relative===x+'/'||relative===x+'/index.html');
+  if(guide)return {status:200,body:adaptGuideEntry(options.crossPage.guideEntries[guide])};
+  if(relative==='assets/naxx-three-page-bootstrap.js')return {status:200,contentType:'text/javascript',body:adaptGuideBootstrap(options.crossPage.guideBootstrap)};
+  if(relative==='talents/'||relative==='talents/index.html')return {status:200,body:adaptTalentEntry(options.crossPage.talentEntry)};
+ }
  // Raw original source and note requests fall through to the native file server.
  return null;
 }
@@ -86,4 +105,4 @@ function injectContent(html,archive=data()){
  if(at<0)throw Error('Unexpected native shell ending');
  return html.slice(0,at)+'<link rel="stylesheet" href="/Naxxramas-Resource-Hub/patch-notes/preview.css"><script>window.addEventListener("load",()=>setTimeout(()=>{const script=document.createElement("script");script.src="/Naxxramas-Resource-Hub/patch-notes/preview.js";document.head.append(script);},0),{once:true});</script>'+html.slice(at);
 }
-module.exports={fixture,injectContent,injectPublicNavigation,adaptLoader,presentationSource,legacyLoader};
+module.exports={fixture,injectContent,injectPublicNavigation,adaptLoader,presentationSource,legacyLoader,adaptGuideEntry,adaptGuideBootstrap,adaptTalentEntry};

@@ -116,6 +116,11 @@ jobs:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/easy-save-integration-browser.cjs
 
+      - name: Cross-page navigation and guide compatibility
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/cross-page-browser.cjs
+
       - name: Paired offline visual and performance comparison
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright

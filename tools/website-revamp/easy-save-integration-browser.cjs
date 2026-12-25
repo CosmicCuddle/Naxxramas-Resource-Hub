@@ -11,6 +11,7 @@ const files=['site-content.html','patches/content.html','change-notes/content.ht
 const tree=files.map(p=>({path:p,type:'blob',size:fs.statSync(path.join(root,p)).size,sha:cp.execFileSync('git',['rev-parse',head+':'+p],{cwd:root,encoding:'utf8'}).trim()}));
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','.jpg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml','.webp':'image/webp'};
 const loader=fs.readFileSync(path.join(root,'patches/index.html'),'utf8'),rootLoader=fs.readFileSync(path.join(root,'index.html'),'utf8'),changeLoader=fs.readFileSync(path.join(root,'change-notes/index.html'),'utf8'),css=fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8'),presentation=presentationSource(),preview=bundle()+';';
+const crossPage={guideEntries:Object.fromEntries(['new-players','rules','apply'].map(slug=>[slug,fs.readFileSync(path.join(root,slug,'index.html'),'utf8')])),guideBootstrap:fs.readFileSync(path.join(root,'assets/naxx-three-page-bootstrap.js'),'utf8'),talentEntry:fs.readFileSync(path.join(root,'talents/index.html'),'utf8')};
 let apiReads=0;
 let deniedWrites=0;
 let corruptRulesOnce=false,corruptionCount=0;
@@ -24,7 +25,7 @@ async function intercept(route){
   return route.abort();
  }
  if(u.origin===origin&&u.pathname.startsWith(prefix)){
-  const response=fixture(u.href,loader,rootLoader,css,preview,presentation,{changeLoader,interceptedEditorQA:true});
+  const response=fixture(u.href,loader,rootLoader,css,preview,presentation,{changeLoader,interceptedEditorQA:true,crossPage});
   if(response)return route.fulfill({...response,contentType:response.contentType||'text/html; charset=utf-8'});
   if(corruptRulesOnce&&u.pathname===prefix+'rules/content.html'){
    corruptRulesOnce=false;corruptionCount++;
