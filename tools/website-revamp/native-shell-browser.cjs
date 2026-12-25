@@ -90,11 +90,13 @@ async function run(){
  assert.ok(await page.locator('.unified-release-index').evaluate(el=>el.scrollTop>0));
  await page.locator('.unified-release-index').evaluate(el=>{el.scrollTop=0;});
  const result=await page.evaluate(()=>({theme:document.body.classList.contains('runeforged-steel-ui'),nav:document.querySelectorAll('.side-nav button').length,cards:document.querySelectorAll('#unified-patch-preview article.card').length,versions:document.querySelectorAll('.unified-release-index a').length,overflow:document.documentElement.scrollWidth>innerWidth}));
- assert.equal(result.theme,true);assert.equal(result.nav,before.nav);assert.equal(result.cards,12);assert.equal(result.versions,7);
+ assert.equal(result.theme,true);assert.equal(result.nav,before.nav);assert.equal(result.cards,7);assert.equal(result.versions,7);
  await page.locator('.unified-release-index a').first().click();
  assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
  assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
  assert.equal(await page.locator('#unified-patch-preview').count(),1,'Preview root replaced by native rendering');
+ assert.equal(await page.locator('#unified-patch-preview .unified-source-content').count(),12);
+ assert.equal(await page.locator('#unified-patch-preview .unified-release-navigation').count(),7);
  assert.equal(await page.locator('#unified-patch-preview details').count(),11,'Historical details missing from mounted preview');
  const original=page.locator('#unified-patch-preview details').first();
  await original.locator('summary').click();
@@ -189,7 +191,7 @@ async function run(){
  // fixture only. No credentials, export, save or remote writes.
  await page.evaluate(()=>showSection('Patches'));
  await page.locator('#unified-patch-preview').waitFor({state:'attached'});
- assert.equal(await page.locator('#unified-patch-preview article.card').count(),12);
+ assert.equal(await page.locator('#unified-patch-preview article.card').count(),7);
  const originalRecords=await page.evaluate(()=>JSON.stringify(DATA.resources.filter(r=>['Patches','Change Notes','Optional Patches'].includes(r.section))));
  await page.evaluate(()=>enterVisualAdminMode());
  await page.locator('#unified-patch-preview').waitFor({state:'detached'});
@@ -199,7 +201,7 @@ async function run(){
  assert.equal(await page.locator('#mainNav button[data-section="Patches"]').count(),1);
  await page.evaluate(()=>leaveVisualAdminMode());
  await page.locator('#unified-patch-preview').waitFor({state:'attached'});
- assert.equal(await page.locator('#unified-patch-preview article.card').count(),12);
+ assert.equal(await page.locator('#unified-patch-preview article.card').count(),7);
  await verifyPublicNav(page);
  assert.equal(await page.evaluate(()=>JSON.stringify(DATA.resources.filter(r=>['Patches','Change Notes','Optional Patches'].includes(r.section)))),originalRecords);
  assert.deepEqual(errors,[]);

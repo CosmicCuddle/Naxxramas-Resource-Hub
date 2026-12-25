@@ -40,7 +40,7 @@ async function run(){
       else await page.reload({waitUntil:'domcontentloaded',timeout:90000});
       await page.waitForFunction(candidate=>{
        if(!document.body?.classList.contains('runeforged-steel-ui')||!document.getElementById('searchInput'))return false;
-       return candidate?document.querySelectorAll('#unified-patch-preview article.card').length===12&&!!document.getElementById('patch-query'):!!document.querySelector('#resourceGrid .card');
+       return candidate?document.querySelectorAll('#unified-patch-preview article.card').length===7&&!!document.getElementById('patch-query'):!!document.querySelector('#resourceGrid .card');
       },c.candidate,{timeout:90000});
       const readyMs=Math.round(performance.now()-start);
       await page.waitForLoadState('load',{timeout:90000});

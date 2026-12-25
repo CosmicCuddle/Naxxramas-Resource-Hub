@@ -9,14 +9,25 @@ function rich(text){
   return line?'<div class="rich-line">'+esc(line)+'</div>':'<div class="rich-blank-line"></div>';
  }).join('');
 }
+function releaseIndex(v){
+ const records=v.records.filter(r=>!r.displayReference&&r.indexId);
+ if(!records.length)return '';
+ const aliases=records.map(r=>'<span class="unified-source-index-anchor" id="'+esc(r.indexId)+'"></span>'+r.aliases.filter(a=>a.target===r.indexId).map(a=>'<span class="legacy-anchor" id="'+esc(a.id)+'"></span>').join('')).join('');
+ const links=records.flatMap(r=>r.index).map(i=>'<a class="change-note-index-button" href="#'+esc(i.displayTarget)+'">'+esc(i.label)+'</a>').join('');
+ return '<nav class="change-note-index unified-release-heading-nav" aria-label="Jump To">'+aliases+'<span class="change-note-index-label">Jump to a change</span><div class="change-note-index-buttons unified-heading-index">'+links+'</div></nav>';
+}
+function releaseNavigation(releases,i){
+ const link=(v,label)=>v?'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'">'+label+' · '+esc(v.version)+'</a>':'';
+ return '<nav class="unified-release-navigation" aria-label="Patch navigation">'+link(releases[i-1],'Newer patch')+'<a class="change-note-index-button" href="#unified-patch-preview">Back to top</a>'+link(releases[i+1],'Older patch')+'</nav>';
+}
 function render(d=display()){
  if(d.canPublish!==false)throw Error('Preview only');
  const year=v=>[...new Set(v.dates.map(date=>/^\d{4}/.exec(date)?.[0]||'Unknown year'))].join(' / ');
- return '<section id="unified-patch-preview" aria-label="Patch Notes"><nav aria-label="Patch versions" class="change-note-index unified-archive-panel"><h2>Patch archive</h2><p>Browse by year and version</p><div class="unified-release-index">'+d.releases.map((v,i)=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'"><span>'+esc(year(v))+' · Patch '+esc(v.version)+'</span>'+(i===0?'<strong class="unified-latest-label">Latest patch</strong>':'')+'</a>').join('')+'</div><p class="unified-archive-hint">Scroll for earlier patches.</p></nav><div class="unified-archive-content">'+d.releases.map((v,i)=>(i===0||year(v)!==year(d.releases[i-1])?'<h2 class="unified-year-heading">'+esc(year(v))+'</h2>':'')+'<section id="'+esc(v.releaseId)+'">'+(i===0?'<span class="unified-latest-kicker">Latest patch</span>':'')+'<h2>Patch '+esc(v.version)+'</h2><p>'+esc(v.dates.join(' / '))+'</p>'+v.records.map(r=>{
- const head='<article class="card" id="'+esc(r.id)+'"><h2>'+esc(r.title)+'</h2>';
- if(r.displayReference)return head+'<p>Shared historical content: <a href="#'+esc(r.displayReference.recordId)+'">Patch 1.0.6.8</a></p></article>';
+ return '<section id="unified-patch-preview" aria-label="Patch Notes"><nav aria-label="Patch versions" class="change-note-index unified-archive-panel"><h2>Patch archive</h2><p>Browse by year and version</p><div class="unified-release-index">'+d.releases.map((v,i)=>'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'"><span>'+esc(year(v))+' · Patch '+esc(v.version)+'</span>'+(i===0?'<strong class="unified-latest-label">Latest patch</strong>':'')+'</a>').join('')+'</div><p class="unified-archive-hint">Scroll for earlier patches.</p></nav><div class="unified-archive-content">'+d.releases.map((v,i)=>(i===0||year(v)!==year(d.releases[i-1])?'<h2 class="unified-year-heading">'+esc(year(v))+'</h2>':'')+'<section id="'+esc(v.releaseId)+'">'+(i===0?'<span class="unified-latest-kicker">Latest patch</span>':'')+'<article class="card unified-release-card"><h2>Patch '+esc(v.version)+'</h2><p class="unified-release-date">'+esc(v.dates.join(' / '))+'</p>'+releaseIndex(v)+v.records.map(r=>{
+ const head='<section class="unified-source-content" id="'+esc(r.id)+'">';
+ if(r.displayReference)return head+'<p>Shared historical content: <a href="#'+esc(r.displayReference.recordId)+'">Patch 1.0.6.8</a></p><p class="unified-source-reference">Historical source: '+esc(r.title)+'</p></section>';
  const aliases=target=>r.aliases.filter(a=>a.target===target).map(a=>'<span class="legacy-anchor" id="'+esc(a.id)+'"></span>').join('');
- const index=r.indexId?aliases(r.indexId)+'<nav class="change-note-index" id="'+esc(r.indexId)+'" aria-label="Jump To"><div class="change-note-index-buttons unified-heading-index">'+r.index.map(i=>'<a class="change-note-index-button" href="#'+esc(i.displayTarget)+'">'+esc(i.label)+'</a>').join('')+'</div></nav>':'';
+
  const body=r.sections.map(s=>{
  const group=(v.editorialGroups||[]).find(g=>g.sourceIds.includes(s.id));
  if(group){
@@ -33,7 +44,7 @@ function render(d=display()){
  body+=rich(s.text.slice(start));
  return '<section id="'+esc(s.id)+'">'+aliases(s.id)+body+'</section>';
  }).join('');
- return head+index+'<div class="rich">'+body+'</div>'+r.downloads.map(x=>'<p>Historical download (disabled): '+esc(x.name)+'</p>').join('')+'</article>';
- }).join('')+'</section>').join('')+'</div></section>';
+ return head+'<div class="rich">'+body+'</div>'+r.downloads.map(x=>'<p>Historical download (disabled): '+esc(x.name)+'</p>').join('')+'<p class="unified-source-reference">Historical source: '+esc(r.title)+'</p></section>';
+ }).join('')+releaseNavigation(d.releases,i)+'</article></section>').join('')+'</div></section>';
 }
 module.exports={render,rich,esc};

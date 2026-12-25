@@ -2,9 +2,13 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {render,rich,esc}=require('./native-render.cjs');
 const html=render();
-test('seven release anchors and twelve cards',()=>{
+test('seven release anchors, seven unified cards and twelve preserved source destinations',()=>{
  assert.equal((html.match(/<section id="historical-/g)||[]).length,7);
- assert.equal((html.match(/<article class="card"/g)||[]).length,12);
+ assert.equal((html.match(/<article class="card unified-release-card"/g)||[]).length,7);
+ assert.equal((html.match(/<section class="unified-source-content"/g)||[]).length,12);
+ assert.equal((html.match(/aria-label="Patch navigation"/g)||[]).length,7);
+ const {display}=require('./approved-display.cjs');
+ for(const v of display().releases)for(const r of v.records)assert.ok(html.includes('id="'+r.id+'"'),r.id);
 });
 test('native rich text classes and escaped markup',()=>{
  assert.equal(rich('# Heading\n## Sub\n- <script>\n'),'<h2>Heading</h2><h3>Sub</h3><div class="bullet rich-line">• &lt;script&gt;</div><div class="rich-blank-line"></div>');

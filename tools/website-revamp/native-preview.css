@@ -166,3 +166,12 @@ body.runeforged-steel-ui #unified-patch-preview .unified-release-index > a:hover
   display:flex;align-items:center;min-width:0;min-height:0!important;
   overflow-wrap:anywhere;line-height:1.25;box-sizing:border-box;margin:0;
 }
+
+#unified-patch-preview .unified-release-card > h2 {font-size:22px;color:#eacb8a;margin:0 0 5px}
+#unified-patch-preview .unified-release-date {font-size:12px;color:#a9a39a;margin:0 0 15px}
+#unified-patch-preview .unified-source-content {min-width:0;scroll-margin-top:16px}
+#unified-patch-preview .unified-source-content + .unified-source-content {margin-top:18px;padding-top:18px;border-top:1px solid #40372d}
+#unified-patch-preview .unified-source-reference {font-size:11px;color:#a9a39a;margin:12px 0 0;overflow-wrap:anywhere}
+#unified-patch-preview .unified-release-navigation {display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:20px;padding-top:12px;border-top:1px solid #40372d}
+#unified-patch-preview .unified-release-navigation a {text-decoration:none;font-size:12px!important}
+#unified-patch-preview .unified-source-index-anchor {display:block;scroll-margin-top:16px}
