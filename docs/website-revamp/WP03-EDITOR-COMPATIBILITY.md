@@ -30,3 +30,19 @@ Use disposable browser contexts; intercept every request; reject all non-GET/HEA
 - Capture results and unresolved items before WP03 acceptance. No publication, production changes, live testing, credentials, paid services, or Discord messages.
 
 Current status: design and source review only. Latest lifecycle and dropdown workflows pending at time of review; WP03 8/10 previously verified, regression outstanding. Production safeguards from WP01 remain mandatory.
+
+## Checkpoint 78 — native resource round-trip acceptance details
+
+Pinned source inspection confirms both external 1.0.6.8.4 records have 43 fields and no leading/trailing content whitespace or untrimmed/empty index labels. Patch rmv1303z7h8u6 has 6,981 UTF-16 content units and 19 index labels; Change Notes rmv12o4jgmo0k has 82,833 units and 144 index labels. Both have a download URL and the original entry date 2026-10-09. Their source ownership is distinct, and neither may be moved to a new canonical editor owner.
+
+Native UI uses openContextResourceModal(resourceId), #contextContent, #contextResourceId and saveContextResourceModal(), then the existing Save Website Changes toolbar. The modal reconstructs the record and may normalise fields; the test must compare the complete resulting object, not merely the visible text. Both pinned records have default non-handbook values, empty class lists, and normalised index labels, making these good round-trip fixtures. No real record will be changed; use synthetic suffixes in a disposable intercepted browser.
+
+Proposed next acceptance sequence after candidate route integration is green:
+1. Starting from an isolated active native editing session, open patches/ and edit rmv1303z7h8u6 using the original modal. Append a unique QA-only suffix to its content, keep ID/title/section/download URL/index unchanged. Save locally through the existing toolbar.
+2. Read the draft state through the original NaxxEasySaveSession.load(). Require the owning patches/update-1.0.6.8.4.json to contain the exact original record plus the intended content suffix; report any extra field difference without silently accepting normalization. Require no new/unexpected file paths or change to Change Notes.
+3. Navigate to change-notes/ and repeat independently for rmv12o4jgmo0k. Check both exact original records plus their respective suffixes and existing guide draft, all other sources unchanged, revisions advance appropriately. Reload both editor routes and confirm each edit persists.
+4. Exercise the canonical patch-notes/ route while active: it must return to the legacy patches owner without losing saved edits. Export through native ZIP action. Verify exact expected archive paths, exact parsed record objects, guide byte equality after removing the QA marker, and no projection/runtime files.
+5. In a fresh intercepted visitor context confirm neither QA marker appears in public archive or raw sources. Reject stale-main save and verify draft revision and changed files stay intact. After Admin exit and reentry confirm the same pinned draft is recoverable. A separate negative test should simulate incorrect source size/fingerprint on a fresh editor read; expect recovery without clearing an already saved draft.
+6. Preserve the existing unmodified baseline test and original source byte guard. Do not add authentication shortcuts, new source permissions or any live access.
+
+This is a prepared test specification, not executed evidence. Run 51774209413 archive, unified shell and native Easy Save baseline steps have passed; candidate integration step remains in progress at this checkpoint. Batch the resource round-trip assertions after its result is available rather than trigger overlapping full workflows.
