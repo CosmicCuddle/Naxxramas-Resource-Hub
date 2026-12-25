@@ -3,9 +3,17 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {chromium}=require(process.env.NAXX_PLAYWRIGHT||'playwright');
 const {bundle}=require('./preview-bundle.cjs');
 const {injectGlobalSearch}=require('./global-search-hook.cjs');
-const {fixture}=require('./route-fixture.cjs');
+const {fixture,injectPublicNavigation}=require('./route-fixture.cjs');
 const root=fs.realpathSync('.');
 const origin='https://offline.invalid',prefix='/Naxxramas-Resource-Hub/';
+async function verifyPublicNav(page){
+ const nav=await page.evaluate(()=>['mainNav','mobileNav'].map(id=>{
+  const root=document.getElementById(id);
+  const patches=[...root.querySelectorAll('button[data-section="Patches"]')];
+  return {count:patches.length,label:patches[0]?.querySelector('.nav-button-main > span:last-child')?.textContent.trim(),old:root.querySelectorAll('button[data-section="Change Notes"]').length,optional:root.querySelectorAll('button[data-section="Optional Patches"]').length};
+ }));
+ for(const n of nav)assert.deepEqual(n,{count:1,label:'Patch Notes',old:0,optional:1});
+}
 async function run(){
  const source=bundle(),loader=fs.readFileSync('patches/index.html','utf8'),content=fs.readFileSync('patches/content.html','utf8'),update=fs.readFileSync('patches/update-1.0.6.8.4.json','utf8'),css=fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8'),browser=await chromium.launch({headless:true});
  try{
@@ -17,7 +25,7 @@ async function run(){
     if(u.origin!==origin||!u.pathname.startsWith(prefix)||!['GET','HEAD'].includes(route.request().method()))return route.abort();
     const response=fixture(u.href,loader,css,content,update,'window.__isolatedPreviewDispose='+source+';');
     if(response)return route.fulfill({...response,contentType:response.contentType||'text/html; charset=utf-8'});
-    if(u.pathname===prefix+'site-content.html')return route.fulfill({body:injectGlobalSearch(fs.readFileSync('site-content.html','utf8')),contentType:'text/html; charset=utf-8'});
+    if(u.pathname===prefix+'site-content.html')return route.fulfill({body:injectPublicNavigation(injectGlobalSearch(fs.readFileSync('site-content.html','utf8'))),contentType:'text/html; charset=utf-8'});
     try{
      let p=path.resolve(root,decodeURIComponent(u.pathname.slice(prefix.length)));
      if(fs.statSync(p).isDirectory())p=path.join(p,'index.html');
@@ -41,6 +49,8 @@ async function run(){
  await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
  assert.equal(new URL(page.url()).pathname,prefix+'patch-notes/');
  assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
+ await verifyPublicNav(page);
+ assert.equal(await page.locator('#sectionHeading').textContent(),'Patch Notes');
  await page.waitForFunction(()=>{const el=document.getElementById('historical-1.0.6.8.4');if(!el)return false;const r=el.getBoundingClientRect();return r.top>=-2&&r.top<innerHeight;});
  const globalIndex=await page.evaluate(()=>buildGlobalSearchIndex().map(({kind,section,target})=>({kind,section,target})));
  assert.equal(globalIndex.filter(r=>r.kind==='unifiedPatch').length,13);
@@ -98,6 +108,7 @@ async function run(){
  assert.ok(await page.locator('#resourceGrid .card').count()>0);
  await page.goto(origin+prefix,{waitUntil:'load',timeout:90000});
  await page.waitForFunction(()=>typeof buildGlobalSearchIndex==='function'&&buildGlobalSearchIndex().some(r=>r.kind==='unifiedPatch'));
+ await verifyPublicNav(page);
  await page.locator('#searchInput').fill('Wrack Shadow Mastery');
  const input=page.locator('#searchInput');
  await input.fill('Optional Patches');
@@ -128,7 +139,7 @@ async function run(){
  await page.locator('#globalSearchResults .global-search-result').first().waitFor({state:'visible'});
  assert.ok(await page.locator('#globalSearchResults .global-search-result').count()<=50);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true,publicSidebarVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
