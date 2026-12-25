@@ -148,9 +148,11 @@ async function run(){
  assert.ok(await page.locator('#globalSearchResults .global-search-result').count()<=50);
  await page.goto(origin+prefix,{waitUntil:'load',timeout:90000});
  await verifyPublicNav(page);
+ // The pinned Runeforged Steel v18 CSS intentionally disables the
+ // old header on desktop; mobile CSS hides it too. Never force it visible.
+ assert.equal(await page.locator('#whProGlobalBar').isVisible(),false);
  if(width===1440){
-  await page.locator('[data-pro-nav="updates"]').hover();
-  await page.locator('[aria-label="Updates menu"] button[onclick="showSection(\'Patches\')"]').click();
+  await page.locator('#mainNav button[data-section="Patches"]').click();
  }else{
   await page.locator('.mobile-top button').first().click();
   await page.locator('#mobileNav button[data-section="Patches"]').click();
@@ -176,7 +178,7 @@ async function run(){
  await verifyPublicNav(page);
  assert.equal(await page.evaluate(()=>JSON.stringify(DATA.resources.filter(r=>['Patches','Change Notes','Optional Patches'].includes(r.section)))),originalRecords);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true,publicSidebarVerified:true,publicDropdownVerified:true,publicMenuNavigationVerified:true,nativeRerenderVerified:true,visualAdminTransitionVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true,publicSidebarVerified:true,legacyDropdownLabelsVerified:true,legacyHeaderHiddenVerified:true,publicMenuNavigationVerified:true,nativeRerenderVerified:true,visualAdminTransitionVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
