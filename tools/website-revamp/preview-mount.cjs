@@ -8,10 +8,10 @@ function mountPreview(grid,html,data,mountSearch,matcher,bindLinks){
  if(grid.querySelector('#unified-patch-preview'))throw Error('Preview already mounted');
  const original=grid.ownerDocument.createDocumentFragment();
  while(grid.firstChild)original.append(grid.firstChild);
- let disconnect=()=>{};
+ let disconnect=()=>{},root;
  try{
   grid.innerHTML=html;
-  const root=grid.querySelector('#unified-patch-preview');
+  root=grid.querySelector('#unified-patch-preview');
   if(!root)throw Error('Preview root missing');
   mountSearch(root,data,matcher);
   disconnect=bindLinks(root);
@@ -25,7 +25,7 @@ function mountPreview(grid,html,data,mountSearch,matcher,bindLinks){
  return ()=>{
   if(disposed)return;
   disposed=true;disconnect();
-  if(grid.querySelector('#unified-patch-preview'))grid.replaceChildren(original);
+  if(grid.querySelector('#unified-patch-preview')===root)grid.replaceChildren(original);
  };
 }
 function previewInputs(){return {html:render(),data:payload()};}

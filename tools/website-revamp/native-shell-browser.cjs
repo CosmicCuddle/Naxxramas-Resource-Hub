@@ -152,8 +152,25 @@ async function run(){
  await page.waitForURL(u=>u.pathname===prefix+'patch-notes/',{timeout:90000});
  await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
  await verifyPublicNav(page);
+ // Exercise native rerender and visual editor transitions in the offline
+ // fixture only. No credentials, export, save or remote writes.
+ await page.evaluate(()=>showSection('Patches'));
+ await page.locator('#unified-patch-preview').waitFor({state:'attached'});
+ assert.equal(await page.locator('#unified-patch-preview article.card').count(),12);
+ const originalRecords=await page.evaluate(()=>JSON.stringify(DATA.resources.filter(r=>['Patches','Change Notes','Optional Patches'].includes(r.section))));
+ await page.evaluate(()=>enterVisualAdminMode());
+ await page.locator('#unified-patch-preview').waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>isVisualAdminMode()),true);
+ assert.ok(await page.locator('#resourceGrid .card').count()>0);
+ assert.equal(await page.locator('#mainNav button[data-section="Change Notes"]').count(),1);
+ assert.equal(await page.locator('#mainNav button[data-section="Patches"]').count(),1);
+ await page.evaluate(()=>leaveVisualAdminMode());
+ await page.locator('#unified-patch-preview').waitFor({state:'attached'});
+ assert.equal(await page.locator('#unified-patch-preview article.card').count(),12);
+ await verifyPublicNav(page);
+ assert.equal(await page.evaluate(()=>JSON.stringify(DATA.resources.filter(r=>['Patches','Change Notes','Optional Patches'].includes(r.section)))),originalRecords);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true,publicSidebarVerified:true,publicDropdownVerified:true,publicMenuNavigationVerified:true}));
+ console.log(JSON.stringify({width,...result,clickVerified:true,indexGeometry:geometry,keyboardScrollVerified:true,editorialToggleVerified:true,anchorCount:anchors.length,searchVerified:true,restoreVerified:true,legacyRouteVerified:true,initialFragmentVisible:true,globalSearchVerified:true,homeSearchVerified:true,globalKeyboardVerified:true,optionalSearchVisible:true,optionalNavigationVerified:true,searchLimitVerified:true,publicSidebarVerified:true,publicDropdownVerified:true,publicMenuNavigationVerified:true,nativeRerenderVerified:true,visualAdminTransitionVerified:true}));
  }finally{await ctx.close();}
  }
  }finally{await browser.close();}
