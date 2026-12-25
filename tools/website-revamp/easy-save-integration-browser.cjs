@@ -13,6 +13,7 @@ const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=
 const loader=fs.readFileSync(path.join(root,'patches/index.html'),'utf8'),rootLoader=fs.readFileSync(path.join(root,'index.html'),'utf8'),changeLoader=fs.readFileSync(path.join(root,'change-notes/index.html'),'utf8'),css=fs.readFileSync(path.join(__dirname,'native-preview.css'),'utf8'),presentation=presentationSource(),preview=bundle()+';';
 let apiReads=0;
 let deniedWrites=0;
+let corruptRulesOnce=false,corruptionCount=0;
 async function intercept(route){
  const u=new URL(route.request().url());
  if(!['GET','HEAD'].includes(route.request().method())){deniedWrites++;return route.abort();}
@@ -25,6 +26,12 @@ async function intercept(route){
  if(u.origin===origin&&u.pathname.startsWith(prefix)){
   const response=fixture(u.href,loader,rootLoader,css,preview,presentation,{changeLoader,interceptedEditorQA:true});
   if(response)return route.fulfill({...response,contentType:response.contentType||'text/html; charset=utf-8'});
+  if(corruptRulesOnce&&u.pathname===prefix+'rules/content.html'){
+   corruptRulesOnce=false;corruptionCount++;
+   const bytes=fs.readFileSync(path.join(root,'rules/content.html'));
+   bytes[0]^=1; // Same length, wrong fingerprint. Never write to disk.
+   return route.fulfill({body:bytes,contentType:'text/html; charset=utf-8'});
+  }
   let file=path.resolve(root,decodeURIComponent(u.pathname.slice(prefix.length)));
   if(file!==root&&!file.startsWith(root+path.sep))return route.abort();
   try{if(fs.statSync(file).isDirectory())file=path.join(file,'index.html');return route.fulfill({path:file,contentType:types[path.extname(file)]||'application/octet-stream'});}catch(_){return route.fulfill({status:404,body:'Not found'});}
@@ -42,7 +49,8 @@ async function run(){
   const ctx=await browser.newContext({serviceWorkers:'block',acceptDownloads:true,viewport:{width:1440,height:1000}});
   await ctx.route('**/*',intercept);
   const page=await ctx.newPage();page.setDefaultTimeout(90000);
-  page.on('dialog',d=>d.accept());
+  const dialogs=[];
+  page.on('dialog',d=>{dialogs.push(d.message());return d.accept();});
   await page.goto(url+'patch-notes/',{waitUntil:'domcontentloaded'});await ready(page,'patch-notes',false);
   await page.locator('#unified-patch-preview').waitFor({state:'attached'});
   await page.waitForFunction(()=>typeof NaxxEasySavePublicPage!=='undefined'&&typeof unlockAdmin==='function'&&document.readyState==='complete');
@@ -124,7 +132,7 @@ async function run(){
    assert.equal(exported,expectedFiles[record.path]);
    assert.deepEqual(JSON.parse(exported),{...record.original,content:record.original.content+record.suffix});
   }
-  const saved=cp.execFileSync('unzip',['-p',zip,paths[0]],{encoding:'utf8'});
+  const saved=cp.execFileSync('unzip',['-p',zip,'COPY-INTO-REPOSITORY/new-players/content.html'],{encoding:'utf8'});
   assert.equal(saved.replace(' RELEASE-QA-TEXT',''),fs.readFileSync(path.join(root,'new-players/content.html'),'utf8'));
   const visitor=await browser.newContext({serviceWorkers:'block'});await visitor.route('**/*',intercept);const v=await visitor.newPage();
   await v.goto(url+'new-players/',{waitUntil:'domcontentloaded'});await ready(v,'new-players',false);
@@ -152,8 +160,30 @@ async function run(){
   await page.evaluate(()=>{document.getElementById('adminPasswordInput').value=DATA.adminPassword;unlockAdmin();});
   await ready(page,'patches',true);
   assert.deepEqual(await page.evaluate(()=>NaxxEasySaveSession.load()),previous,'Reentry did not recover saved draft');
+  // Exercise native recovery when a previously untouched allowlisted source
+  // has the same size but a different cryptographic fingerprint.
+  corruptRulesOnce=true;
+  await page.goto(url+'rules/',{waitUntil:'domcontentloaded'});
+  await ready(page,'rules',false);
+  assert.equal(corruptionCount,1);
+  assert.equal(corruptRulesOnce,false);
+  assert.ok(dialogs.some(m=>m.includes('Source fingerprint changed: rules/content.html')&&m.includes('Your saved draft is preserved.')),'Native fingerprint recovery dialog not observed');
+  assert.equal(await page.evaluate(()=>NaxxEasySavePublicMode.load(window)),null,'Failed source verification left editor activated');
+  await page.evaluate(()=>openAdmin());
+  await page.evaluate(()=>{document.getElementById('adminPasswordInput').value=DATA.adminPassword;unlockAdmin();});
+  await ready(page,'rules',true);
+  assert.deepEqual(await page.evaluate(()=>NaxxEasySaveSession.load()),previous,'Fingerprint recovery changed saved draft');
+  // Original session rejects stale draft revision and unknown source path.
+  const refusals=await page.evaluate(async rev=>{
+   const result={};
+   try{await NaxxEasySaveSession.commit(rev-1,[],{});result.stale=false;}catch(e){result.stale=e.message.includes('draft changed');}
+   try{await NaxxEasySaveSession.original(NaxxEasySaveSource.root,'patch-notes/content.html');result.unknown=false;}catch(e){result.unknown=e.message.includes('Unknown website source');}
+   return result;
+  },previous.revision);
+  assert.deepEqual(refusals,{stale:true,unknown:true});
+  assert.deepEqual(await page.evaluate(()=>NaxxEasySaveSession.load()),previous,'Rejected operations changed saved draft');
   assert.equal(deniedWrites,0,'Unexpected non-read request');
-  console.log('PASS: candidate canonical login, both native historical record round-trips, exact source ownership and full record equality, saved draft recovery, clean visitor, ZIP integrity, stale revision rejection, public exit and editor reentry.');
+  console.log('PASS: candidate canonical login, both native historical record round-trips, exact source ownership and full record equality, saved draft recovery, clean visitor, ZIP integrity, stale revision rejection, public exit, editor reentry, same-size fingerprint failure recovery and rejected stale/unknown-source operations.');
  }finally{await browser.close();fs.rmSync(temp,{recursive:true,force:true});}
 }
-run().catch(e=>{console.error('Controlled Easy Save browser test failed:',e.message);process.exitCode=1;});
+run().catch(e=>{console.error('Controlled Easy Save browser test failed:',String(e.message).split('\n')[0]);console.error(String(e.stack||'').split('\n').find(l=>l.includes('easy-save-integration-browser.cjs:'))||'No test location reported');process.exitCode=1;});
