@@ -26,7 +26,7 @@ async function run(){
      await page.waitForURL(u=>u.pathname.endsWith('/patch-notes/'),{timeout:90000});
      await page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
      assert.equal(new URL(page.url()).hash,'#'+anchor);
-     assert.equal(await page.locator('#'+anchor).count(),1);
+     assert.equal(await page.locator('[id="'+anchor+'"]').count(),1);
      assert.equal(await page.locator('#unified-patch-preview article.card').count(),12);
      assert.equal(await page.evaluate(()=>NaxxEasySavePublicMode.supported(location)),false);
      if(route.includes('qa=1'))assert.equal(new URL(page.url()).searchParams.get('qa'),'1');
