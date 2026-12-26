@@ -84,10 +84,20 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     if(existing)return respond(res,200,view(store.load(existing.id)));
     return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
    }
-   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot))?$/.exec(req.url);
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard))?$/.exec(req.url);
    if(match&&uuid.test(match[1])){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
+    if(req.method==='GET'&&op==='scratch')return respond(res,200,{scratch:store.getScratch(id)});
+    if(req.method==='POST'&&op==='scratch'){
+     const body=await authenticatedBody();strictObject(body,['generation','baseRevision','changeId','patch','source']);
+     const {generation,...input}=body;
+     return respond(res,200,{scratch:store.saveScratch(id,generation,input)});
+    }
+    if(req.method==='POST'&&op==='scratch-discard'){
+     const body=await authenticatedBody();strictObject(body,['generation']);
+     return respond(res,200,{scratch:store.discardScratch(id,body.generation)});
+    }
     if(req.method==='GET'&&op==='history')return respond(res,200,{currentRevision:d.draftRevision,revisions:store.history(id)});
     if(req.method==='POST'&&op==='snapshot'){
      const body=await authenticatedBody();strictObject(body,['revision']);

@@ -96,3 +96,20 @@ test('incomplete backups are not opened and recovery reports interruptions',t=>{
  fs.mkdirSync(dest,{mode:0o700});fs.writeFileSync(path.join(dest,'.backup-incomplete'),'Incomplete');
  assert.throws(()=>openWorkspace(dest),/Incomplete backup/);
 });
+
+test('unfinished recovery remains separate from valid revisions, survives restart and backup',t=>{
+ const {parent,root,store}=fixture(t),a=store.create(draft());
+ const b=store.save(a.id,0,m.addChange(a,0,{title:'Original'}));
+ const patch={title:'',description:'Incomplete fixture',primaryCategoryId:'unknown',updateType:'unknown',changeType:'unknown'};
+ const s=store.saveScratch(a.id,0,{baseRevision:1,changeId:b.changeIds[0],patch,source:'# Pasted fixture'});
+ assert.deepEqual(store.load(a.id),b);
+ assert.deepEqual(openWorkspace(root).getScratch(a.id),s);
+ assert.throws(()=>store.saveScratch(a.id,0,{baseRevision:1,source:'Stale'}),/conflict/);
+ assert.throws(()=>store.saveScratch(a.id,1,{baseRevision:0,source:'Stale'}),/conflict/);
+ const dest=path.join(parent,'recovery-backup');store.backupTo(dest);
+ assert.deepEqual(openWorkspace(dest).getScratch(a.id),s);
+ const discarded=store.discardScratch(a.id,1);
+ assert.equal(discarded.discarded,true);assert.equal(discarded.generation,2);
+ assert.deepEqual(store.load(a.id),b);
+ assert.deepEqual(openWorkspace(dest).getScratch(a.id),s);
+});

@@ -109,3 +109,18 @@ test('revision history, read-only review and restore append without losing newer
  assert.equal((await request(base+'/restore',{revision:4,sourceRevision:4})).res.status,400);
  assert.equal(store.load(a.id).canPublish,false);
 });
+
+test('authenticated unfinished recovery is private, revision-bound and separate from saved notes',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id;
+ assert.equal((await request(base+'/scratch')).data.scratch,null);
+ const {res,data}=await request(base+'/scratch',{generation:0,baseRevision:0,source:'Unreviewed fixture'});
+ assert.equal(res.status,200);assert.equal(data.scratch.source,'Unreviewed fixture');
+ assert.equal(store.load(a.id).changes.length,0);
+ assert.equal((await request(base+'/scratch',{generation:0,baseRevision:0,source:'Stale'})).res.status,409);
+ const discard=await request(base+'/scratch-discard',{generation:1});
+ assert.equal(discard.data.scratch.discarded,true);
+ await request('/api/logout',{});
+ assert.equal((await request(base+'/scratch')).res.status,401);
+});

@@ -97,6 +97,75 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   if(process.platform==='win32')return; // Windows directory fsync not available through this API.
   const fd=fs.openSync(location,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
  }
+ function scratchName(id,generation){
+  check(uuid.test(id)&&Number.isSafeInteger(generation)&&generation>=1,'Invalid recovery identity');
+  return 'scratch-'+id+'.'+generation+'.json';
+ }
+ function scratchNumbers(id){
+  check(uuid.test(id),'Invalid draft ID');verifyRoot();
+  const prefix='scratch-'+id+'.';
+  const nums=fs.readdirSync(root).filter(n=>n.startsWith(prefix)&&n.endsWith('.json')).map(n=>{
+   const text=n.slice(prefix.length,-5),v=Number(text);
+   check(Number.isSafeInteger(v)&&v>=1&&String(v)===text,'Invalid recovery filename');return v;
+  }).sort((a,b)=>a-b);
+  check(nums.every((v,i)=>v===i+1),'Recovery history has a gap');
+  return nums;
+ }
+ function validateScratch(s){
+  check(s&&uuid.test(s.id)&&Number.isSafeInteger(s.generation)&&s.generation>=1,'Invalid recovery identity');
+  check(Number.isSafeInteger(s.baseRevision)&&s.baseRevision>=0,'Invalid recovery base');
+  if(s.discarded===true){check(s.patch===null&&s.source===''&&s.changeId===null,'Invalid discarded recovery');return;}
+  check(s.discarded===false&&typeof s.source==='string'&&s.source.length<=2000000,'Invalid pasted recovery text');
+  if(s.patch===null){check(s.changeId===null,'Invalid recovery change');}
+  else{
+   check(uuid.test(s.changeId)&&s.patch&&typeof s.patch==='object'&&!Array.isArray(s.patch),'Invalid recovery change');
+   const keys=['title','description','primaryCategoryId','updateType','changeType'];
+   check(Object.keys(s.patch).length===keys.length&&keys.every(k=>typeof s.patch[k]==='string'),'Invalid recovery fields');
+   check(s.patch.title.length<=200&&s.patch.description.length<=1000000&&keys.slice(2).every(k=>s.patch[k].length<=100),'Recovery fields too large');
+  }
+ }
+ function readScratch(id,generation){
+  verifyRoot();const file=path.join(root,scratchName(id,generation)),st=fs.lstatSync(file);
+  check(st.isFile()&&!st.isSymbolicLink()&&st.size<=maxBytes,'Unsafe recovery file');
+  if(process.platform!=='win32')check(st.uid===process.getuid()&&(st.mode&0o077)===0,'Unsafe recovery permissions');
+  const env=JSON.parse(fs.readFileSync(file,'utf8'));
+  check(env&&env.format===1&&typeof env.payload==='string'&&digest(env.payload)===env.sha256,'Recovery integrity failed');
+  const s=JSON.parse(env.payload);validateScratch(s);
+  check(s.id===id&&s.generation===generation,'Recovery identity mismatch');return s;
+ }
+ function getScratch(id){
+  load(id);const nums=scratchNumbers(id);
+  return nums.length?readScratch(id,nums.at(-1)):null;
+ }
+ function appendScratch(s){
+  validateScratch(s);
+  const payload=JSON.stringify(s),bytes=Buffer.from(JSON.stringify({format:1,sha256:digest(payload),payload})+'\n');
+  check(bytes.length<=maxBytes,'Recovery exceeds local storage limit');
+  const dest=path.join(root,scratchName(s.id,s.generation)),temp=path.join(root,'.pending-'+crypto.randomUUID());
+  let fd;
+  try{
+   fd=fs.openSync(temp,'wx',0o600);fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;
+   fs.linkSync(temp,dest);syncDirectory();
+  }finally{if(fd!==undefined)fs.closeSync(fd);if(exists(temp))fs.unlinkSync(temp);}
+  return readScratch(s.id,s.generation);
+ }
+ function saveScratch(id,expectedGeneration,{baseRevision,changeId=null,patch=null,source=''}){
+  return locked(()=>{
+   const d=load(id),prior=getScratch(id);
+   check((prior?.generation??0)===expectedGeneration,'Recovery revision conflict');
+   check(d.draftRevision===baseRevision,'Draft revision conflict');
+   check(patch===null||d.changeIds.includes(changeId),'Recovery change not found');
+   check(patch!==null||source.length>0,'No unfinished input to recover');
+   return appendScratch({id,generation:expectedGeneration+1,baseRevision,changeId,patch,source,discarded:false});
+  });
+ }
+ function discardScratch(id,expectedGeneration){
+  return locked(()=>{
+   const d=load(id),prior=getScratch(id);
+   check(prior&&!prior.discarded&&prior.generation===expectedGeneration,'Recovery revision conflict');
+   return appendScratch({id,generation:expectedGeneration+1,baseRevision:d.draftRevision,changeId:null,patch:null,source:'',discarded:true});
+  });
+ }
  function append(d){
   validateStored(d);
   const payload=JSON.stringify(d),bytes=Buffer.from(JSON.stringify({format:1,sha256:digest(payload),payload})+'\n');
@@ -167,10 +236,12 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    check(!inside(root,target)&&!inside(target,root),'Backup must be separate from the workspace');
    outsideGit(target);
    check(!exists(target),'Backup destination already exists');
-   const revisions=[];
-   for(const [id,revs] of inventory())for(const revision of revs){
-    readRevision(id,revision);revisions.push({id,revision});
+   const revisions=[],scratch=[];
+   for(const [id,revs] of inventory()){
+    for(const revision of revs){readRevision(id,revision);revisions.push({id,revision});}
+    for(const generation of scratchNumbers(id)){readScratch(id,generation);scratch.push({id,generation});}
    }
+   const files=[...revisions.map(({id,revision})=>({name:path.basename(filename(id,revision)),id,revision})),...scratch.map(({id,generation})=>({name:scratchName(id,generation),id,generation}))];
    // A corrupt or incomplete source fails before destination creation.
    fs.mkdirSync(target,{mode:0o700});directory(target);
    const marker=path.join(target,'.backup-incomplete');
@@ -181,14 +252,15 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    writeNew(marker,'Backup is not complete.\n');
    syncDirectory(target);syncDirectory(parent);
    const manifest={format:1,files:[]};
-   for(const {id,revision} of revisions){
-    const source=filename(id,revision),name=path.basename(source),dest=path.join(target,name);
+   for(const {id,revision,generation,name} of files){
+    const source=path.join(root,name),dest=path.join(target,name);
     const bytes=fs.readFileSync(source);
     // Recheck bytes after reading, not just the earlier inventory.
     const envelope=JSON.parse(bytes.toString('utf8'));
     check(digest(envelope.payload)===envelope.sha256,'Source changed during backup');
-    const payload=JSON.parse(envelope.payload);validateStored(payload);
-    check(payload.id===id&&payload.draftRevision===revision,'Source identity changed during backup');
+    const payload=JSON.parse(envelope.payload);
+    if(generation!==undefined){validateScratch(payload);check(payload.id===id&&payload.generation===generation,'Recovery identity changed during backup');}
+    else{validateStored(payload);check(payload.id===id&&payload.draftRevision===revision,'Source identity changed during backup');}
     writeNew(dest,bytes);
     const sha256=crypto.createHash('sha256').update(bytes).digest('hex');
     check(crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex')===sha256,'Backup verification failed');
@@ -205,6 +277,6 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   verifyRoot();
   return {writeLocked:!!exists(lock),pendingFiles:fs.readdirSync(root).filter(x=>x.startsWith('.pending-')).length};
  }
- return Object.freeze({create,save,list,load,history,readRevision,restore,backupTo,recoveryStatus});
+ return Object.freeze({create,save,list,load,history,readRevision,restore,backupTo,recoveryStatus,getScratch,saveScratch,discardScratch});
 }
 module.exports={openWorkspace};
