@@ -13,19 +13,35 @@ try {
 
     & node (Join-Path $PSScriptRoot 'windows-launcher-lifecycle.cjs') $root
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic review lifecycle failed.' }
-    Assert-PrivateReviewTree -Root $root
+    # Report only owner categories, not identity values or private paths.
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    Write-Output ('Synthetic runner elevated: ' + $elevated + '; default owner is user: ' + ($identity.Owner.Value -eq $identity.User.Value))
+    if ($elevated) {
+        $refused = $false
+        try { Assert-StandardReviewIdentity } catch { $refused = $true }
+        if (-not $refused) { throw 'Elevated identity was accepted by real launcher guard.' }
+    } else { Assert-StandardReviewIdentity }
+    $foreign = @(Get-ChildItem -LiteralPath $root -File -Force | Where-Object { (Get-Acl -LiteralPath $_.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $identity.User.Value })
+    if ($foreign.Count -gt 0) {
+        $refused = $false
+        try { Assert-PrivateReviewTree -Root $root } catch { $refused = $true }
+        if (-not $refused) { throw 'Strict real-workspace owner validation was bypassed.' }
+    }
+    Assert-PrivateReviewTree -Root $root -SyntheticRunner
 
     # Exercise a file created with inherited permissions inside this new fixture.
     $fixture = Join-Path $root 'synthetic.txt'
     [IO.File]::WriteAllText($fixture,'Synthetic ACL fixture')
-    Assert-PrivateReviewTree -Root $root
+    Assert-PrivateReviewTree -Root $root -SyntheticRunner
     $acl = Get-Acl -LiteralPath $fixture
     $everyone = [Security.Principal.SecurityIdentifier]::new('S-1-1-0')
     $rule = [Security.AccessControl.FileSystemAccessRule]::new($everyone,[Security.AccessControl.FileSystemRights]::Read,[Security.AccessControl.AccessControlType]::Allow)
     $acl.AddAccessRule($rule)
     Set-Acl -LiteralPath $fixture -AclObject $acl
     $refused = $false
-    try { Assert-PrivateReviewTree -Root $root } catch { $refused = $true }
+    try { Assert-PrivateReviewTree -Root $root -SyntheticRunner } catch { $refused = $true }
     if (-not $refused) { throw 'Non-private synthetic file was accepted.' }
     $after = Get-Acl -LiteralPath $fixture
     if (-not ($after.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-1-0' })) { throw 'Verification unexpectedly changed permissions.' }

@@ -15,9 +15,24 @@ function Get-ReviewWorkspacePath {
     }
     return (Join-Path $local $Name)
 }
+function Assert-StandardReviewIdentity {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $identity.Owner.Value -ne $identity.User.Value) {
+        throw 'Start the review launcher as your normal Windows user, not as administrator.'
+    }
+}
 function Assert-PrivateReviewTree {
-    param([Parameter(Mandatory=$true)][string]$Root)
-    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    param([Parameter(Mandatory=$true)][string]$Root,[switch]$SyntheticRunner)
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $owner = $identity.User
+    $allowSyntheticDefaultOwner = $false
+    if ($SyntheticRunner) {
+        $name = [IO.Path]::GetFileName($Root)
+        if ($name -notmatch '^NAXX-Patch-Manager-Test-[a-f0-9]{32}$' -or $Root -ne (Get-ReviewWorkspacePath -Name $name)) { throw 'Synthetic owner exception restricted to unique test workspace.' }
+        $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+        $allowSyntheticDefaultOwner = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and $identity.Owner.Value -eq 'S-1-5-32-544'
+    }
     $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
     $full = [Security.AccessControl.FileSystemRights]::FullControl
     $pending = [Collections.Generic.Stack[string]]::new()
@@ -28,7 +43,13 @@ function Assert-PrivateReviewTree {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in workspace refused.' }
         if ($current -eq $Root -and -not ($item.Attributes -band [IO.FileAttributes]::Directory)) { throw 'Workspace must be a directory.' }
         $acl = Get-Acl -LiteralPath $current -ErrorAction Stop
-        if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) { throw 'Workspace owner does not match the current user.' }
+        $actualOwner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+        # The root must always belong to the exact user. Only the isolated,
+        # elevated synthetic fixture may contain files owned by its token's
+        # default Administrators owner. The real launcher never uses this flag.
+        if ($actualOwner -ne $owner.Value -and -not ($current -ne $Root -and $allowSyntheticDefaultOwner -and $actualOwner -eq $identity.Owner.Value)) {
+            throw 'Workspace owner does not match the permitted identity.'
+        }
         if ($current -eq $Root -and -not $acl.AreAccessRulesProtected) { throw 'Workspace root must have protected access rules.' }
         $userFull = $false
         foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
