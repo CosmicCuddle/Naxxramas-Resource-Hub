@@ -50,6 +50,15 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#insert-template').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('existing pasted notes'));
  await page.locator('#discard-import').click();
+ await page.locator('#import-format').selectOption('csv');
+ await page.locator('#import-source').fill('title,description,primaryCategoryId,updateType,changeType\n"CSV fixture","A, B",general,server,Fixed');
+ await page.locator('#preview-import').click();
+ await page.locator('#import-review').waitFor({state:'visible'});
+ assert.ok((await page.locator('#import-sections').innerText()).includes('general · server · Fixed'));
+ assert.equal(store.load(metadataDraft.id).changes.length,0);
+ await page.locator('#import-format').selectOption('json');
+ assert.equal(await page.locator('#import-review').isVisible(),false);
+ await page.locator('#discard-import').click();
  await page.locator('#import-source').fill('# First fixture\n<script>window.__fixtureExecuted=true</script>\n# Second fixture\nExample text');
  await page.locator('#preview-import').click();
  await page.locator('#import-review').waitFor({state:'visible'});

@@ -139,3 +139,16 @@ test('patch-level metadata is revision checked and cannot alter original version
  }
  assert.equal(store.load(a.id).draftRevision,1);
 });
+
+test('structured import requires authenticated exact review, preserves supplied fields',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id,source=JSON.stringify([{title:'JSON fixture',description:'Fixture',primaryCategoryId:'general',updateType:'server',changeType:'Fixed'}]);
+ const {res,data:p}=await request(base+'/import-preview',{revision:0,source,format:'json'});
+ assert.equal(res.status,200);assert.equal(p.format,'json');assert.equal(store.load(a.id).changes.length,0);
+ const {data:b}=await request(base+'/import-accept',{revision:0,reviewId:p.reviewId});
+ assert.equal(b.changes[0].primaryCategoryId,'general');assert.equal(b.changes[0].changeType,'Fixed');
+ assert.equal(store.load(a.id).imports[0].source,source);
+ assert.equal((await request(base+'/import-preview',{revision:1,source:'title,description\nA,"unclosed',format:'csv'})).res.status,400);
+ assert.equal(store.load(a.id).draftRevision,1);
+});

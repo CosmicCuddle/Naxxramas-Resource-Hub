@@ -89,7 +89,7 @@ function displayScratch(s){
  el('scratch-source').value=s.source;
  el('apply-scratch').disabled=!same;el('scratch-review').hidden=false;
 }
-function clearImport(){cancelScratch();importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
+function clearImport(){cancelScratch();el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
  closeMetadata();
  cancelScratch();scratchOwner=null;scratchPaused=false;clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
@@ -257,17 +257,18 @@ el('insert-template').addEventListener('click',action(async()=>{
  const t=templates.find(x=>x.id===el('template-select').value);
  if(!t)throw Error('Choose a template.');
  if(el('import-source').value.length)throw Error('Review or discard the existing pasted notes before inserting a template.');
- el('import-source').value=t.source;
+ el('import-format').value='plain-text-markdown';el('import-source').value=t.source;
  el('import-source').dispatchEvent(new Event('input',{bubbles:true}));
  status('Template inserted privately. Replace bracketed prompts before reviewing.');
 }));
 el('import-source').addEventListener('input',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();scheduleScratch();});
+el('import-format').addEventListener('change',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();});
 el('discard-import').addEventListener('click',action(async()=>{clearImport();status('Pasted notes discarded; saved draft unchanged.');}));
 el('preview-import').addEventListener('click',action(async()=>{
  checkDirty();
- const result=await api('/api/draft/'+draft.id+'/import-preview',{revision:draft.draftRevision,source:el('import-source').value});
+ const result=await api('/api/draft/'+draft.id+'/import-preview',{revision:draft.draftRevision,source:el('import-source').value,format:el('import-format').value});
  importReview=result.reviewId;el('import-sections').replaceChildren();
- for(const s of result.sections){const article=document.createElement('article'),heading=document.createElement('h4'),body=document.createElement('pre');heading.textContent=s.title;body.textContent=s.description;article.append(heading,body);el('import-sections').append(article);}
+ for(const s of result.sections){const article=document.createElement('article'),heading=document.createElement('h4'),body=document.createElement('pre');heading.textContent=s.title;body.textContent=s.description;const meta=document.createElement('p');meta.textContent=[s.primaryCategoryId??'unknown',s.updateType??'unknown',s.changeType??'unknown'].join(' · ');article.append(heading,meta,body);el('import-sections').append(article);}
  el('import-review').hidden=false;status('Review the imported changes before adding them.');
 }));
 el('accept-import').addEventListener('click',action(async()=>{
@@ -344,7 +345,7 @@ el('apply-scratch').addEventListener('click',action(async()=>{
   el('autosave').checked=false;setDirty(true);autoPaused=true;
  }
  clearImport();el('import-source').value=s.source;scratchOwner={id:draft.id,generation:s.generation};scratchPaused=false;clearScratchReview();scratchState('Recovered input retained locally.');
- status('Recovery returned to editor. Review and save or import when ready.');
+ status('Recovery returned to editor. Review and save or import when ready. Reselect the input format for structured text.');
 }));
 el('discard-scratch').addEventListener('click',action(async()=>{
  const s=reviewedScratch;if(!s||s.id!==draft.id)throw Error('Review the recovery copy first.');

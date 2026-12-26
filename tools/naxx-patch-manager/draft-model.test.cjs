@@ -80,3 +80,32 @@ test('built-in templates remain prompts and block preview readiness until comple
  assert.equal(m.reviewDraft(d).readyForPreview,true);
  assert.equal(d.canPublish,false);
 });
+
+test('structured JSON and CSV imports retain source and reviewed fields',()=>{
+ const source='\uFEFFtitle,description,primaryCategoryId,updateType,changeType\r\n"Fixture, one","Line one\r\nLine ""two""",general,server,Fixed\r\n';
+ const p=m.previewImport(source,'csv');
+ assert.equal(p.sections[0].title,'Fixture, one');
+ assert.equal(p.sections[0].description,'Line one\r\nLine "two"');
+ let d=m.acceptTextImport(newDraft(),0,p);
+ assert.equal(d.imports[0].source,source);
+ assert.equal(d.imports[0].format,'csv');
+ assert.equal(d.changes[0].changeType,'Fixed');
+ assert.throws(()=>m.acceptTextImport(d,1,p),/Duplicate/);
+ const json=JSON.stringify([{title:'JSON fixture',description:'=SUM(1,2) <script>fixture</script>'}]);
+ const q=m.previewImport(json,'json');
+ assert.equal(q.sections[0].primaryCategoryId,'unknown');
+ d=m.acceptTextImport(d,1,q);
+ assert.equal(d.changes[1].description,'=SUM(1,2) <script>fixture</script>');
+ assert.equal(d.imports[1].source,json);
+ assert.throws(()=>m.acceptTextImport(newDraft(),0,{...p,sections:[{...p.sections[0],changeType:'Added'}]}),/preview changed/);
+});
+test('structured imports refuse malformed rows, unsupported fields and invalid taxonomy',()=>{
+ for(const source of ['title,description\n"unterminated,abc','title,description\nA,B,C','title,title\nA,B','title,description\n"A"x,B','title,description\nA']){
+  assert.throws(()=>m.previewImport(source,'csv'));
+ }
+ for(const row of [{title:'A',description:'B',id:'foreign'},{title:'A',description:42},{title:'A',description:'B',updateType:'invented'},{title:'A',description:'B',primaryCategoryId:null}]){
+  assert.throws(()=>m.previewImport(JSON.stringify([row]),'json'));
+ }
+ assert.throws(()=>m.previewImport('{"changes":[]}','json'));
+ assert.throws(()=>m.previewImport('fixture','zip'));
+});

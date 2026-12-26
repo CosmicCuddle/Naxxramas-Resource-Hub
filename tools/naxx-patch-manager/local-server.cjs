@@ -113,11 +113,11 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     if(req.method==='POST'&&op){
      const body=await authenticatedBody();
      if(op==='import-preview'){
-      strictObject(body,['revision','source']);
+      strictObject(body,['revision','source','format']);
       if(body.revision!==d.draftRevision)throw Error('Draft revision conflict');
-      const preview=m.previewTextImport(body.source),reviewId=token();
+      const preview=m.previewImport(body.source,body.format),reviewId=token();
       activeSession.importReview={reviewId,id,revision:d.draftRevision,preview};
-      return respond(res,200,{reviewId,sections:preview.sections,sourceSha256:preview.sourceSha256});
+      return respond(res,200,{reviewId,format:preview.format,sections:preview.sections,sourceSha256:preview.sourceSha256});
      }
      if(op==='import-accept'){
       strictObject(body,['revision','reviewId']);

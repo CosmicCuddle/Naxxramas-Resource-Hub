@@ -140,9 +140,20 @@ function previewTextImport(source){
  }
  return {format:'plain-text-markdown',source,sourceSha256:hash(source),sections};
 }
+function previewImport(source,format='plain-text-markdown'){
+ if(format==='plain-text-markdown')return previewTextImport(source);
+ const sections=require('./structured-import.cjs').parseStructured(source,format).map(row=>{
+  const title=nonempty(row.title,'import heading');
+  assert(row.description.length<=1000000,'Invalid description');
+  const primaryCategoryId=row.primaryCategoryId||'unknown',updateType=row.updateType||'unknown',changeType=row.changeType||'unknown';
+  assert(categories.has(primaryCategoryId)&&updates.has(updateType)&&actions.has(changeType),'Invalid change classification');
+  return {title,description:row.description,primaryCategoryId,updateType,changeType};
+ });
+ return {format,source,sourceSha256:hash(source),sections};
+}
 function acceptTextImport(d,expectedRevision,preview){
  assert(preview&&typeof preview.source==='string','Missing import source');
- const checked=previewTextImport(preview.source);
+ const checked=previewImport(preview.source,preview.format);
  assert(preview.sourceSha256===checked.sourceSha256,'Import source changed');
  // The reviewed preview must match the exact parser output; never trust edited headings.
  assert(JSON.stringify(preview.sections)===JSON.stringify(checked.sections),'Import preview changed');
@@ -150,7 +161,7 @@ function acceptTextImport(d,expectedRevision,preview){
   assert(!next.imports.some(x=>x.sourceSha256===checked.sourceSha256),'Duplicate import; review existing draft');
   const ids=[];
   for(const s of checked.sections){
-   const c={id:id(),releaseId:next.id,title:s.title,description:s.description,primaryCategoryId:'unknown',updateType:'unknown',changeType:'unknown'};
+   const c={id:id(),releaseId:next.id,title:s.title,description:s.description,primaryCategoryId:s.primaryCategoryId??'unknown',updateType:s.updateType??'unknown',changeType:s.changeType??'unknown'};
    next.changes.push(c);next.changeIds.push(c.id);ids.push(c.id);
   }
   next.imports.push({id:id(),source:checked.source,sourceSha256:checked.sourceSha256,format:checked.format,changeIds:ids});
@@ -170,4 +181,4 @@ function reviewDraft(d){
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};
 }
-module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,moveChange,previewTextImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
+module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
