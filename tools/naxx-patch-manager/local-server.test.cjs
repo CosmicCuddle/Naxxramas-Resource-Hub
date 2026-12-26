@@ -10,7 +10,7 @@ async function fixture(t,options={}){
  let cookie='';
  async function request(url,body,headers={}){
   const res=await fetch(app.origin+url,{method:body===undefined?'GET':'POST',headers:{...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{Origin:app.origin,'Content-Type':'application/json','X-NAXX-Local':'1'}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const data=res.headers.get('content-type')==='application/zip'?Buffer.from(await res.arrayBuffer()):await res.json();return {res,data};
+  const data=['application/zip','image/png'].includes(res.headers.get('content-type'))?Buffer.from(await res.arrayBuffer()):await res.json();return {res,data};
  }
  async function login(){const {res}=await request('/api/login',{code:app.accessCode});assert.equal(res.status,200);cookie=res.headers.get('set-cookie').split(';')[0];return res;}
  return {app,store,request,login};
@@ -311,4 +311,25 @@ test('private screenshot save is revision checked and excludes image bytes from 
  assert.deepEqual(require('./private-export.cjs').inspectSavedRevision(zip).draft,store.load(a.id));
  const {data:restored}=await request(base+'/restore',{revision:2,sourceRevision:1});
  assert.deepEqual(restored.media,[]);assert.equal(store.readRevision(a.id,2).media[0].data,patch.data);
+});
+
+test('private screenshot retrieval requires authentication, exact revision and saved media ID',async t=>{
+ const {request,login,store}=await fixture(t);
+ assert.equal((await request('/api/draft/00000000-0000-4000-8000-000000000000/media-view',{revision:0,mediaId:'00000000-0000-4000-8000-000000000001'})).res.status,401);
+ await login();
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Synthetic image view',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id,{data:b}=await request(base+'/add',{revision:0,patch:{title:'Fixture'}});
+ const bytes=require('./media-fixture.cjs').png({metadata:true}),patch={changeId:b.changes[0].id,filename:'fixture.png',caption:'Synthetic',altText:'Test image',data:bytes.toString('base64')};
+ const {data:c}=await request(base+'/media-add',{revision:1,patch});
+ const before=store.load(a.id),mediaId=c.media[0].id;
+ assert.equal((await request(base+'/media-view',{revision:1,mediaId})).res.status,409);
+ assert.equal((await request(base+'/media-view',{revision:2,mediaId:'../fixture.png'})).res.status,400);
+ assert.equal((await request(base+'/media-view',{revision:2,mediaId},{Origin:'https://example.invalid'})).res.status,403);
+ assert.equal((await request(base+'/media-view',{revision:2,mediaId},{'X-NAXX-Local':'0'})).res.status,403);
+ const {res,data}=await request(base+'/media-view',{revision:2,mediaId});
+ assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');
+ assert.equal(res.headers.get('content-type'),'image/png');assert.equal(res.headers.get('x-naxx-media-sha256'),c.media[0].sha256);
+ assert.deepEqual(data,bytes);assert.deepEqual(store.load(a.id),before);
+ await request('/api/logout',{});
+ assert.equal((await request(base+'/media-view',{revision:2,mediaId})).res.status,401);
 });

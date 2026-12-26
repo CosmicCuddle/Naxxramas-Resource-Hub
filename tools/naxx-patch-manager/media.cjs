@@ -1,5 +1,5 @@
 'use strict';
-// Restricted private PNG attachments. No renderer, file path reads, or public output.
+// Restricted private PNG attachments. No file path reads or public output.
 const {createHash,randomUUID}=require('node:crypto'),{inflateSync}=require('node:zlib');
 const {crc32}=require('./private-package.cjs');
 const maxImage=1024*1024,maxTotal=3*1024*1024,maxCount=8;
@@ -10,6 +10,7 @@ function inspectPNG(b){
  check(Buffer.isBuffer(b)&&b.length>=45&&b.length<=maxImage,'PNG attachment size limit');
  check(b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),'Invalid PNG signature');
  let at=8,width,height,channels,ended=false,compressed=[],chunks=0;
+ const ancillary=new Set();
  while(at<b.length){
   check(++chunks<=256&&at+12<=b.length,'Invalid PNG chunk');
   const length=b.readUInt32BE(at),type=b.toString('ascii',at+4,at+8),end=at+12+length;
@@ -22,6 +23,19 @@ function inspectPNG(b){
    channels=data[9]===2?3:data[9]===6?4:0;
    check(width>0&&height>0&&width<=4096&&height<=4096&&width*height<=4000000,'PNG dimensions exceed limit');
    check(data[8]===8&&channels&&data[10]===0&&data[11]===0&&data[12]===0,'Only non-interlaced 8-bit RGB/RGBA PNG supported');
+  }else if(['sRGB','gAMA','cHRM','pHYs'].includes(type)){
+   check(width&&!compressed.length&&!ancillary.has(type),'Invalid PNG metadata order or duplicate');
+   if(type==='sRGB')check(length===1&&data[0]<=3,'Invalid PNG colour intent');
+   if(type==='gAMA')check(length===4&&data.readUInt32BE(0)>0,'Invalid PNG gamma');
+   if(type==='cHRM'){
+    check(length===32,'Invalid PNG chromaticity');
+    for(let i=0;i<32;i+=8){
+     const x=data.readUInt32BE(i),y=data.readUInt32BE(i+4);
+     check(x<=100000&&y>0&&y<=100000&&x+y<=100000,'Invalid PNG chromaticity');
+    }
+   }
+   if(type==='pHYs')check(length===9&&data[8]<=1,'Invalid PNG pixel density');
+   ancillary.add(type);
   }else if(type==='IDAT'){
    check(width&&length>0,'Invalid PNG image data');compressed.push(data);
   }else if(type==='IEND'){

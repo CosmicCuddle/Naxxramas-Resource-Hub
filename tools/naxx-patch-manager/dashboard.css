@@ -15,3 +15,5 @@
 #package-changes{max-height:380px;overflow:auto}#package-changes pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}#package-digest{overflow-wrap:anywhere;font-size:12px}
 
 #media-list pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}#media-panel{border:1px solid #40372d;padding:12px;margin:12px 0;background:#11100e}
+
+.private-media-preview img{display:block;max-width:100%;max-height:440px;width:auto;height:auto;object-fit:contain;margin:8px 0;border:1px solid #554936}

@@ -316,10 +316,12 @@ test('private ZIP review and import in browser is explicit and refuses duplicate
  await page.locator('#open-media').click();
  await page.locator('#media-file').setInputFiles({name:'bad.png',mimeType:'image/png',buffer:Buffer.from('invalid image')});
  await page.locator('#media-alt').fill('Synthetic screenshot');
+ const refusedPromise=page.waitForResponse(r=>r.url().endsWith('/media-add')&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Save private screenshot',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('PNG attachment size limit'));
+ assert.equal((await refusedPromise).status(),400);
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Operation refused'));
  assert.equal(store.load(d.id).draftRevision,1);
- const png=require('./media-fixture.cjs').png();
+ const png=require('./media-fixture.cjs').png({metadata:true});
  await page.locator('#media-file').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
  await page.locator('#media-caption').fill('Synthetic caption');
  await page.getByRole('button',{name:'Save private screenshot',exact:true}).click();
@@ -327,7 +329,23 @@ test('private ZIP review and import in browser is explicit and refuses duplicate
  assert.equal(store.load(d.id).media[0].data,png.toString('base64'));
  await page.locator('#open-media').click();
  assert.ok((await page.locator('#media-list').innerText()).includes('fixture.png'));
+ const beforeView=store.load(d.id);
+ assert.equal(await page.locator('#media-list img').count(),0);
+ await page.evaluate(()=>{
+  window.__mediaRevocations=0;
+  const revoke=URL.revokeObjectURL.bind(URL);
+  URL.revokeObjectURL=url=>{window.__mediaRevocations++;return revoke(url);};
+ });
+ await page.locator('#media-list summary').click();
+ await page.getByRole('button',{name:'View saved screenshot',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Private screenshot displayed'));
+ assert.equal(await page.locator('#media-list img').count(),1);
+ assert.equal(await page.locator('#media-list img').evaluate(img=>img.naturalWidth),2);
+ assert.equal(await page.locator('#media-list img').getAttribute('alt'),'Synthetic screenshot');
+ assert.ok((await page.locator('#media-list img').getAttribute('src')).startsWith('blob:'));
+ assert.deepEqual(store.load(d.id),beforeView);
  await page.locator('#close-media').click();
+ assert.equal(await page.evaluate(()=>window.__mediaRevocations),1);
  assert.equal(await page.locator('#media-list').innerHTML(),'');
  assert.deepEqual(store.load(d.id).changes,d.changes);assert.equal(store.load(d.id).draftRevision,2);
  await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();

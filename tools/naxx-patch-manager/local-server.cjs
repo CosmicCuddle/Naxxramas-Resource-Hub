@@ -35,7 +35,7 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
   res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
   if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==host)return respond(res,403,{error:'Local access only'});
   // No query-string secrets, alternate origins, CORS or arbitrary file paths.
   if(!req.url||req.url.includes('?')||req.url.includes('#'))return respond(res,400,{error:'Unsupported URL'});
@@ -101,10 +101,23 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     if(existing)return respond(res,200,view(store.load(existing.id)));
     return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
    }
-   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard|preview|export|client-add|client-edit|media-add))?$/.exec(req.url);
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard|preview|export|client-add|client-edit|media-add|media-view))?$/.exec(req.url);
    if(match&&uuid.test(match[1])){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
+    if(req.method==='POST'&&op==='media-view'){
+     const body=await authenticatedBody();strictObject(body,['revision','mediaId']);
+     const current=store.load(id);
+     if(current.draftRevision!==body.revision)throw Error('Draft revision conflict');
+     if(typeof body.mediaId!=='string'||!uuid.test(body.mediaId))throw Error('Invalid attachment ID');
+     const item=(current.media||[]).find(x=>x.id===body.mediaId);
+     if(!item)throw Error('Attachment not found');
+     const media=require('./media.cjs'),bytes=media.decode(item.data);
+     const info=media.inspectPNG(bytes);
+     if(info.sha256!==item.sha256)throw Error('Attachment integrity failed');
+     res.writeHead(200,{'Content-Type':'image/png','Content-Length':bytes.length,'X-NAXX-Media-SHA256':info.sha256});
+     return res.end(bytes);
+    }
     if(req.method==='POST'&&op==='export'){
      const body=await authenticatedBody();strictObject(body,['revision']);
      const current=store.load(id);

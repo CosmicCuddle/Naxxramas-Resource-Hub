@@ -318,7 +318,10 @@ el('open-website-preview').addEventListener('click',action(async()=>{
  status('Private saved-revision preview opened.');
 }));
 el('close-website-preview').addEventListener('click',action(async()=>{closeWebsitePreview();status('Returned to editing.');}));
+const mediaUrls=new Set();
 function closeMedia(){
+ for(const url of mediaUrls)URL.revokeObjectURL(url);
+ mediaUrls.clear();
  mediaOpen=false;el('media-panel').hidden=true;el('open-media').hidden=false;
  el('media-file').value='';el('media-caption').value='';el('media-alt').value='';
  el('media-change').replaceChildren();el('media-list').replaceChildren();el('editor-work').hidden=false;
@@ -334,7 +337,33 @@ el('open-media').addEventListener('click',action(async()=>{
   heading.textContent=item.filename+' — '+item.width+' × '+item.height;
   const target=draft.changes.find(c=>c.id===item.changeId);
   body.textContent='Change: '+target?.title+'\nCaption: '+item.caption+'\nDescription: '+item.altText+'\nSHA256: '+item.sha256;
-  detail.append(heading,body);el('media-list').append(detail);
+  detail.append(heading,body);
+  const preview=document.createElement('div');
+  preview.className='private-media-preview';
+  let currentUrl=null;
+  button(detail,'View saved screenshot',async()=>{
+   if(!mediaOpen)return;
+   if(currentUrl){URL.revokeObjectURL(currentUrl);mediaUrls.delete(currentUrl);currentUrl=null;}
+   preview.replaceChildren();
+   const res=await fetch('/api/draft/'+draft.id+'/media-view',{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify({revision:draft.draftRevision,mediaId:item.id})});
+   if(!res.ok){
+    if(res.status===401){lockView();throw Error('Local session expired. Restart the manager.');}
+    throw Error('Screenshot view refused. Reload the current draft.');
+   }
+   if(res.headers.get('content-type')!=='image/png'||res.headers.get('x-naxx-media-sha256')!==item.sha256)throw Error('Unexpected image response.');
+   const bytes=await res.arrayBuffer();
+   if(bytes.byteLength!==item.sizeBytes||bytes.byteLength>1024*1024)throw Error('Image size mismatch.');
+   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+   if(hash!==item.sha256)throw Error('Image checksum mismatch.');
+   const url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
+   const img=document.createElement('img');img.alt=item.altText;img.src=url;
+   try{await img.decode();if(img.naturalWidth!==item.width||img.naturalHeight!==item.height)throw Error('Image dimensions mismatch.');}
+   catch(e){URL.revokeObjectURL(url);throw Error('Image could not be decoded safely.');}
+   if(!mediaOpen||!preview.isConnected){URL.revokeObjectURL(url);return;}
+   currentUrl=url;mediaUrls.add(url);preview.replaceChildren(img);
+   status('Private screenshot displayed. No public image link.');
+  });
+  detail.append(preview);el('media-list').append(detail);
  }
  mediaOpen=true;el('media-panel').hidden=false;el('editor-work').hidden=true;el('open-media').hidden=true;
 }));

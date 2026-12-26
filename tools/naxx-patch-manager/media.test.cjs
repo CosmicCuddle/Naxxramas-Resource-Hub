@@ -26,3 +26,13 @@ test('private media is change-bound, revisioned, integrity checked and preserved
  const bad=structuredClone(b);bad.media[0].sha256='a'.repeat(64);
  assert.throws(()=>exportSavedRevision(bad),/checksum/);
 });
+
+test('common fixed-size screenshot metadata is accepted without changing the original bytes',()=>{
+ const bytes=png({metadata:true}),info=inspectPNG(bytes),d=draft();
+ const b=m.addMedia(d,1,{...input(d),data:bytes.toString('base64')});
+ assert.equal(info.width,2);assert.equal(info.height,2);
+ assert.equal(b.media[0].sha256,info.sha256);
+ assert.deepEqual(validatePrivatePackage(exportSavedRevision(b).zip).files.get('media/'+b.media[0].id+'.png'),bytes);
+ assert.deepEqual(inspectSavedRevision(exportSavedRevision(b).zip).draft,b);
+ assert.throws(()=>inspectPNG(png({metadata:true,extra:true})),/Unsupported PNG chunk/);
+});
