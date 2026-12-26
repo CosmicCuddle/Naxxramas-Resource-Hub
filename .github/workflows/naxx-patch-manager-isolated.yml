@@ -10,8 +10,12 @@ permissions:
 jobs:
   draft-kernel:
     if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/dev/naxx-patch-manager-2026-12-26'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,4 +27,4 @@ jobs:
       - name: Verify no native website or editor source changes
         run: git diff --exit-code 5e1971275ee406ae75e362bfe17e032c7288fd6c HEAD -- index.html site-content.html patches change-notes patch-notes new-players rules apply assets talents
       - name: Run synthetic draft model tests
-        run: node --test tools/naxx-patch-manager/*.test.cjs
+        run: node --test tools/naxx-patch-manager/draft-model.test.cjs tools/naxx-patch-manager/workspace.test.cjs

@@ -60,3 +60,39 @@ test('Git workspace, path traversal and malformed imports refused',t=>{
  a.draftRevision=0;a.imports[0].source='Tampered';
  assert.throws(()=>store.create(a),/integrity/);
 });
+
+test('verified independent backup retains all drafts and revisions',t=>{
+ const {parent,store}=fixture(t),a=store.create(draft()),b=store.save(a.id,0,m.editRelease(a,0,{title:'New title'}));
+ const other=store.create(draft('1.0.7.0.1')),dest=path.join(parent,'backup');
+ assert.deepEqual(store.backupTo(dest),{drafts:2,revisions:3,verified:true});
+ const backup=openWorkspace(dest);
+ assert.deepEqual(backup.readRevision(a.id,0),a);
+ assert.deepEqual(backup.load(a.id),b);
+ assert.deepEqual(backup.load(other.id),other);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dest,'backup-manifest.json'),'utf8')).files.length,3);
+ assert.throws(()=>store.backupTo(dest),/already exists/);
+ store.save(a.id,1,m.editRelease(b,1,{title:'Later edit'}));
+ assert.deepEqual(backup.load(a.id),b);
+});
+test('backup refuses unsafe destinations and corrupt history',t=>{
+ const {parent,root,store}=fixture(t),a=store.create(draft());
+ assert.throws(()=>store.backupTo(path.join(root,'nested')),/separate/);
+ const repo=path.join(parent,'git');fs.mkdirSync(repo);fs.mkdirSync(path.join(repo,'.git'));
+ assert.throws(()=>store.backupTo(path.join(repo,'private')),/Git checkout/);
+ const b=store.save(a.id,0,m.editRelease(a,0,{title:'Later'}));
+ fs.writeFileSync(path.join(root,a.id+'.0.json'),'damaged');
+ const dest=path.join(parent,'failed');
+ assert.throws(()=>store.backupTo(dest),/unreadable/);
+ assert.equal(fs.existsSync(dest),false);
+ assert.deepEqual(store.load(a.id),b);
+});
+test('incomplete backups are not opened and recovery reports interruptions',t=>{
+ const {parent,root,store}=fixture(t);
+ assert.deepEqual(store.recoveryStatus(),{writeLocked:false,pendingFiles:0});
+ fs.writeFileSync(path.join(root,'.pending-test'),'partial');
+ fs.mkdirSync(path.join(root,'.write-lock'));
+ assert.deepEqual(store.recoveryStatus(),{writeLocked:true,pendingFiles:1});
+ const dest=path.join(parent,'partial-backup');
+ fs.mkdirSync(dest,{mode:0o700});fs.writeFileSync(path.join(dest,'.backup-incomplete'),'Incomplete');
+ assert.throws(()=>openWorkspace(dest),/Incomplete backup/);
+});

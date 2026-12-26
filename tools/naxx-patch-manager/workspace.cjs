@@ -30,8 +30,12 @@ function openWorkspace(location){
  outsideGit(root);
  if(!exists(root)){try{fs.mkdirSync(root,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}}
  directory(root);
+ check(!exists(path.join(root,'.backup-incomplete')),'Incomplete backup; recovery review required');
  const lock=path.join(root,'.write-lock');
- const verifyRoot=()=>{directory(root);check(fs.realpathSync(root)===root,'Workspace path changed');outsideGit(root);};
+ const verifyRoot=()=>{
+  directory(root);check(fs.realpathSync(root)===root,'Workspace path changed');outsideGit(root);
+  check(!exists(path.join(root,'.backup-incomplete')),'Incomplete backup; recovery review required');
+ };
  function locked(fn){
   verifyRoot();
   try{fs.mkdirSync(lock,{mode:0o700});}catch(e){if(e.code==='EEXIST')throw Error('Workspace is locked; another save or interrupted writer needs review');throw e;}
@@ -86,9 +90,9 @@ function openWorkspace(location){
  function load(id){
   const revs=inventory().get(id);check(revs?.length,'Draft not found');return readRevision(id,revs.at(-1));
  }
- function syncDirectory(){
+ function syncDirectory(location=root){
   if(process.platform==='win32')return; // Windows directory fsync not available through this API.
-  const fd=fs.openSync(root,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+  const fd=fs.openSync(location,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
  }
  function append(d){
   validateStored(d);
@@ -145,6 +149,55 @@ function openWorkspace(location){
    return append(prior);
   });
  }
- return Object.freeze({create,save,list,load,history,readRevision,restore});
+ // Copy all validated snapshots to a NEW owner-controlled directory. Never
+ // overwrite a backup or silently skip a corrupt revision. No network or Git.
+ function backupTo(location){
+  return locked(()=>{
+   check(typeof location==='string'&&path.isAbsolute(location),'Use an absolute private backup path');
+   const target=path.resolve(location),parent=fs.realpathSync(path.dirname(target));
+   check(path.join(parent,path.basename(target))===target,'Use a real backup path without redirected parents');
+   const inside=(a,b)=>{const relative=path.relative(a,b);return relative===''||(!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep));};
+   check(!inside(root,target)&&!inside(target,root),'Backup must be separate from the workspace');
+   outsideGit(target);
+   check(!exists(target),'Backup destination already exists');
+   const revisions=[];
+   for(const [id,revs] of inventory())for(const revision of revs){
+    readRevision(id,revision);revisions.push({id,revision});
+   }
+   // A corrupt or incomplete source fails before destination creation.
+   fs.mkdirSync(target,{mode:0o700});directory(target);
+   const marker=path.join(target,'.backup-incomplete');
+   function writeNew(file,bytes){
+    const fd=fs.openSync(file,'wx',0o600);
+    try{fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+   }
+   writeNew(marker,'Backup is not complete.\n');
+   syncDirectory(target);syncDirectory(parent);
+   const manifest={format:1,files:[]};
+   for(const {id,revision} of revisions){
+    const source=filename(id,revision),name=path.basename(source),dest=path.join(target,name);
+    const bytes=fs.readFileSync(source);
+    // Recheck bytes after reading, not just the earlier inventory.
+    const envelope=JSON.parse(bytes.toString('utf8'));
+    check(digest(envelope.payload)===envelope.sha256,'Source changed during backup');
+    const payload=JSON.parse(envelope.payload);validateStored(payload);
+    check(payload.id===id&&payload.draftRevision===revision,'Source identity changed during backup');
+    writeNew(dest,bytes);
+    const sha256=crypto.createHash('sha256').update(bytes).digest('hex');
+    check(crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex')===sha256,'Backup verification failed');
+    manifest.files.push({name,sha256});
+   }
+   writeNew(path.join(target,'backup-manifest.json'),JSON.stringify(manifest,null,2)+'\n');
+   syncDirectory(target);
+   // Completion marker removed only after every snapshot is copied and checked.
+   fs.unlinkSync(marker);syncDirectory(target);
+   return {drafts:new Set(revisions.map(x=>x.id)).size,revisions:revisions.length,verified:true};
+  });
+ }
+ function recoveryStatus(){
+  verifyRoot();
+  return {writeLocked:!!exists(lock),pendingFiles:fs.readdirSync(root).filter(x=>x.startsWith('.pending-')).length};
+ }
+ return Object.freeze({create,save,list,load,history,readRevision,restore,backupTo,recoveryStatus});
 }
 module.exports={openWorkspace};
