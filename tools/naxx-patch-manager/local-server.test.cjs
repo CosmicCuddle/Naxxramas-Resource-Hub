@@ -1,0 +1,52 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {startLocalManager}=require('./local-server.cjs'),h=require('./historical-adapter.cjs'),{openWorkspace}=require('./workspace.cjs');
+const archive=h.loadArchive();
+async function fixture(t,options={}){
+ const parent=fs.mkdtempSync(path.join(os.tmpdir(),'naxx-local-test-'));
+ const store=openWorkspace(path.join(fs.realpathSync(parent),'private'),{reservedVersions:h.listHistorical(archive).map(v=>v.version)});
+ const app=await startLocalManager({store,archive,...options});
+ t.after(async()=>{await app.close();fs.rmSync(parent,{recursive:true,force:true});});
+ let cookie='';
+ async function request(url,body,headers={}){
+  const res=await fetch(app.origin+url,{method:body===undefined?'GET':'POST',headers:{...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{Origin:app.origin,'Content-Type':'application/json','X-NAXX-Local':'1'}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const data=await res.json();return {res,data};
+ }
+ async function login(){const {res}=await request('/api/login',{code:app.accessCode});assert.equal(res.status,200);cookie=res.headers.get('set-cookie').split(';')[0];return res;}
+ return {app,store,request,login};
+}
+test('private API locked, local static shell allowed, strict login and origin',async t=>{
+ const {app,request,login}=await fixture(t);
+ assert.equal((await request('/api/dashboard')).res.status,401);
+ assert.equal((await request('/api/login',{code:'wrong'})).res.status,401);
+ assert.equal((await request('/api/login',{code:app.accessCode},{Origin:'https://example.invalid'})).res.status,403);
+ const page=await fetch(app.origin+'/');assert.equal(page.status,200);assert.ok((await page.text()).includes('NAXX Patch Manager'));
+ assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+ const res=await login();assert.match(res.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
+ assert.equal((await request('/api/dashboard')).data.historical.length,7);
+ assert.equal((await request('/api/login',{code:app.accessCode})).res.status,403);
+ assert.equal((await request('/api/create',{version:'1.0.7.0.0',title:'Synthetic',entryDate:'2026-12-26'},{'X-NAXX-Local':'0'})).res.status,403);
+ assert.equal((await request('/api/dashboard',undefined,{Host:'example.invalid'})).res.status,403);
+ assert.equal((await request('/api/logout',{})).res.status,200);
+ assert.equal((await request('/api/dashboard')).res.status,401);
+});
+test('create/edit/reopen through server, reject stale edits and publication',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {res,data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Synthetic',entryDate:'2026-12-26'});assert.equal(res.status,201);
+ const {data:b}=await request('/api/draft/'+a.id+'/add',{revision:0,patch:{title:'One',description:'Fixture'}});
+ const {data:c}=await request('/api/draft/'+a.id+'/edit',{revision:1,changeId:b.changes[0].id,patch:{title:'Edited',description:'<script>fixture</script>'}});
+ assert.equal(c.draftRevision,2);assert.equal(c.changes[0].description,'<script>fixture</script>');
+ assert.equal((await request('/api/draft/'+a.id+'/edit',{revision:1,changeId:b.changes[0].id,patch:{title:'Stale'}})).res.status,409);
+ assert.equal((await request('/api/draft/'+a.id)).data.changes[0].title,'Edited');
+ assert.equal(store.load(a.id).canPublish,false);
+ assert.equal((await request('/api/publish',{})).res.status,404);
+ assert.equal((await request('/api/create',{version:'1.0.6.8.4',title:'Duplicate',entryDate:'2026-12-26'})).res.status,409);
+});
+test('historical open is stable and source snapshot never returned to dashboard',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/open-history',{releaseId:'historical-1.0.6.8.4',entryDate:'2026-10-09'});
+ assert.equal(a.version,'1.0.6.8.4');assert.equal(a.changes.length,154);assert.equal(a.historicalOrigin,undefined);
+ const {data:b}=await request('/api/open-history',{releaseId:'historical-1.0.6.8.4',entryDate:'2026-10-09'});
+ assert.equal(a.id,b.id);assert.equal(store.list().length,1);
+ assert.equal(store.load(a.id).historicalOrigin.announcement,'suppressed-historical');
+});

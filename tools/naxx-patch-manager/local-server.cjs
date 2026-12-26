@@ -1,0 +1,101 @@
+'use strict';
+// Local-only authenticated prototype. No publishing, arbitrary filesystem or Git routes.
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const m=require('./draft-model.cjs'),h=require('./historical-adapter.cjs');
+const token=()=>crypto.randomBytes(32).toString('base64url');
+const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const cookieName='naxx_local_session';
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+function view(d){
+ return {id:d.id,version:d.version,title:d.title,entryDate:d.entryDate,updateType:d.updateType,classifications:d.classifications,draftRevision:d.draftRevision,changes:d.changes,
+  historical:d.historicalOrigin?{releaseId:d.historicalOrigin.releaseId,dates:d.historicalOrigin.dates}:null,review:m.reviewDraft(d)};
+}
+const staticFiles=new Map([['/',['dashboard.html','text/html; charset=utf-8']],['/dashboard.js',['dashboard.js','text/javascript; charset=utf-8']],['/dashboard.css',['dashboard.css','text/css; charset=utf-8']]]);
+function strictObject(body,keys){
+ if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!keys.includes(k)))throw Error('Unsupported request fields');
+}
+async function readBody(req){
+ if(req.headers['content-type']!=='application/json')throw Error('JSON required');
+ let size=0;const chunks=[];
+ for await(const chunk of req){size+=chunk.length;if(size>3*1024*1024)throw Error('Request too large');chunks.push(chunk);}
+ return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
+ if(!store||!archive)throw Error('Explicit workspace and archive required');
+ const catalogue=h.listHistorical(archive);
+ let code=token(),session=null,attempts=0,origin,host;
+ function respond(res,status,body,headers={}){
+  const data=JSON.stringify(body);
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8',...headers});res.end(data);
+ }
+ const server=http.createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==host)return respond(res,403,{error:'Local access only'});
+  // No query-string secrets, alternate origins, CORS or arbitrary file paths.
+  if(!req.url||req.url.includes('?')||req.url.includes('#'))return respond(res,400,{error:'Unsupported URL'});
+  if(req.headers.origin&&req.headers.origin!==origin)return respond(res,403,{error:'Origin refused'});
+  if(req.headers['sec-fetch-site']==='cross-site')return respond(res,403,{error:'Cross-site request refused'});
+  if(req.method==='GET'&&staticFiles.has(req.url)){
+   const [file,type]=staticFiles.get(req.url);
+   res.writeHead(200,{'Content-Type':type});return res.end(fs.readFileSync(path.join(__dirname,file)));
+  }
+  if(req.method==='POST'&&req.headers.origin!==origin)return respond(res,403,{error:'Origin required'});
+  if(req.url==='/api/login'&&req.method==='POST'){
+   if(!code||attempts>=8)return respond(res,403,{error:'Restart local manager for a new access code'});
+   attempts++;
+   try{
+    const body=await readBody(req);strictObject(body,['code']);
+    if(!equal(body.code,code))return respond(res,401,{error:'Invalid access code'});
+    code=null;session={id:token(),expires:Date.now()+sessionMs};
+    return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'='+session.id+'; Path=/; HttpOnly; SameSite=Strict'});
+   }catch{return respond(res,400,{error:'Invalid login request'});}
+  }
+  const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim());
+  const supplied=cookies.filter(s=>s.startsWith(cookieName+'='));
+  if(!session||Date.now()>=session.expires||supplied.length!==1||!equal(supplied[0].slice(cookieName.length+1),session.id))return respond(res,401,{error:'Local login required'});
+  session.expires=Date.now()+sessionMs;
+  // Additional non-simple header for every authenticated mutation.
+  if(req.method==='POST'&&req.headers['x-naxx-local']!=='1')return respond(res,403,{error:'Local request header required'});
+  try{
+   if(req.method==='GET'&&req.url==='/api/dashboard')return respond(res,200,{drafts:store.list(),historical:catalogue});
+   if(req.method==='POST'&&req.url==='/api/logout'){session=null;return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'});}
+   if(req.method==='POST'&&req.url==='/api/create'){
+    const body=await readBody(req);strictObject(body,['version','title','entryDate']);
+    return respond(res,201,view(store.create(h.newDraftAgainstArchive(archive,body))));
+   }
+   if(req.method==='POST'&&req.url==='/api/open-history'){
+    const body=await readBody(req);strictObject(body,['releaseId','entryDate']);
+    const existing=store.list().find(d=>d.id===h.stableId(body.releaseId));
+    if(existing)return respond(res,200,view(store.load(existing.id)));
+    return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
+   }
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release))?$/.exec(req.url);
+   if(match&&uuid.test(match[1])){
+    const id=match[1],op=match[2],d=store.load(id);
+    if(req.method==='GET'&&!op)return respond(res,200,view(d));
+    if(req.method==='POST'&&op){
+     const body=await readBody(req);strictObject(body,['revision','changeId','patch','offset']);
+     let next;
+     if(op==='edit')next=m.editChange(d,body.revision,body.changeId,body.patch);
+     if(op==='add')next=m.addChange(d,body.revision,body.patch);
+     if(op==='move')next=m.moveChange(d,body.revision,body.changeId,body.offset);
+     if(op==='release')next=m.editRelease(d,body.revision,body.patch);
+     return respond(res,200,view(store.save(id,body.revision,next)));
+    }
+   }
+   return respond(res,404,{error:'Unsupported local operation'});
+  }catch(e){
+   // Do not reflect imported notes, filesystem paths, or stack traces.
+   const conflict=/conflict|Duplicate|already exists/.test(e.message);
+   return respond(res,conflict?409:400,{error:conflict?'Draft conflict or duplicate version; reload before editing':'Operation refused; verify the supplied fields or workspace state'});
+  }
+ });
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
+ host='127.0.0.1:'+server.address().port;origin='http://'+host;
+ return {origin,accessCode:code,close:()=>new Promise((resolve,reject)=>{session=null;code=null;server.close(e=>e?reject(e):resolve());server.closeAllConnections();})};
+}
+module.exports={startLocalManager};
