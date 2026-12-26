@@ -22,7 +22,10 @@ function directory(p){
   check((s.mode&0o077)===0,'Workspace permissions must be private (0700)');
  }
 }
-function openWorkspace(location){
+function openWorkspace(location,{reservedVersions=[]}={}){
+ check(Array.isArray(reservedVersions),'Invalid historical version inventory');
+ const reserved=Object.freeze([...reservedVersions]);
+ for(const v of reserved)compareVersions(v,v);
  check(typeof location==='string'&&path.isAbsolute(location),'Use an absolute private workspace path');
  const root=path.resolve(location),parent=fs.realpathSync(path.dirname(root));
  check(path.join(parent,path.basename(root))===root,'Use a real path without redirected parents');
@@ -116,6 +119,8 @@ function openWorkspace(location){
    validateStored(d);
    check(d.draftRevision===0&&d.publicationRevision===0,'New draft must start at revision zero');
    check(!list().some(x=>x.id===d.id||compareVersions(x.version,d.version)===0),'Duplicate local draft ID or version');
+   if(!d.historicalOrigin)check(!reserved.some(v=>compareVersions(v,d.version)===0),'Version already exists in historical archive');
+   else check(reserved.some(v=>v===d.version),'Historical draft requires a matching archive inventory');
    return append(d);
   });
  }
@@ -126,6 +131,7 @@ function openWorkspace(location){
    validateStored(next);
    check(next.draftRevision===expectedRevision+1,'Next revision must advance exactly once');
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(next[k]===current[k],'Immutable draft field: '+k);
+   check(require('node:util').isDeepStrictEqual(next.historicalOrigin,current.historicalOrigin),'Immutable historical origin');
    return append(next);
   });
  }

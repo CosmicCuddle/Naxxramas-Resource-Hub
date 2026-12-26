@@ -68,6 +68,18 @@ function validateDraft(d){
   assert(typeof c.description==='string'&&c.description.length<=1000000,'Invalid description');
   assert(categories.has(c.primaryCategoryId)&&updates.has(c.updateType)&&actions.has(c.changeType),'Invalid change classification');
  }
+ if(own(d,'historicalOrigin')){
+  const o=d.historicalOrigin;
+  assert(o&&o.releaseId==='historical-'+d.version&&o.version===d.version,'Historical release identity mismatch');
+  assert(Array.isArray(o.dates)&&o.dates.includes(d.entryDate)&&o.selectedDraftDate===d.entryDate,'Historical date mismatch');
+  assert(o.announcement==='suppressed-historical','Historical announcement must remain suppressed');
+  assert(o.snapshot&&o.snapshotSha256===hash(JSON.stringify(o.snapshot)),'Historical snapshot integrity failed');
+  assert(o.snapshot.raw.releaseId===o.releaseId&&o.snapshot.approved.releaseId===o.releaseId,'Historical snapshot identity mismatch');
+  assert(JSON.stringify(o.dates)===JSON.stringify(o.snapshot.raw.dates),'Historical source dates changed');
+  assert(Array.isArray(o.mappings)&&new Set(o.mappings.map(m=>m.changeId)).size===o.mappings.length,'Duplicate historical mappings');
+  assert(new Set(o.mappings.map(m=>m.publicTarget)).size===o.mappings.length,'Duplicate historical targets');
+  for(const m of o.mappings)assert(d.changeIds.includes(m.changeId)&&typeof m.publicTarget==='string'&&Array.isArray(m.sourceIds)&&m.sourceIds.length>0,'Historical mapping missing');
+ }
  return true;
 }
 function mutate(d,expectedRevision,fn){
