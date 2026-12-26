@@ -42,6 +42,14 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#release-title').fill('Discard fixture');
  await page.locator('#cancel-metadata').click();
  assert.equal(store.load(metadataDraft.id).title,'Synthetic revised patch');
+ await page.locator('#template-select').selectOption('class-balance');
+ await page.locator('#insert-template').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Template inserted privately'));
+ assert.ok((await page.locator('#import-source').inputValue()).includes('[Class — ability]'));
+ assert.equal(store.load(metadataDraft.id).changes.length,0);
+ await page.locator('#insert-template').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('existing pasted notes'));
+ await page.locator('#discard-import').click();
  await page.locator('#import-source').fill('# First fixture\n<script>window.__fixtureExecuted=true</script>\n# Second fixture\nExample text');
  await page.locator('#preview-import').click();
  await page.locator('#import-review').waitFor({state:'visible'});

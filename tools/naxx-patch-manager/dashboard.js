@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[];
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
@@ -117,6 +117,7 @@ function options(id,rows){
 }
 async function dashboard(){
  const data=await api('/api/dashboard');
+ templates=data.templates;options('template-select',templates.map(t=>[t.id,t.label]));
  options('release-update',data.updateTypes);
  const classifications=el('release-classifications');classifications.replaceChildren();
  for(const value of data.releaseClassifications){
@@ -250,6 +251,15 @@ el('add').addEventListener('click',action(async()=>{
 for(const [id,offset] of [['up',-1],['down',1]])el(id).addEventListener('click',action(async()=>{
  checkDirty();if(!selected)return;const changeId=selected.id;
  show(await api('/api/draft/'+draft.id+'/move',{revision:draft.draftRevision,changeId,offset}),changeId,'mutation');
+}));
+el('insert-template').addEventListener('click',action(async()=>{
+ checkDirty();
+ const t=templates.find(x=>x.id===el('template-select').value);
+ if(!t)throw Error('Choose a template.');
+ if(el('import-source').value.length)throw Error('Review or discard the existing pasted notes before inserting a template.');
+ el('import-source').value=t.source;
+ el('import-source').dispatchEvent(new Event('input',{bubbles:true}));
+ status('Template inserted privately. Replace bracketed prompts before reviewing.');
 }));
 el('import-source').addEventListener('input',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();scheduleScratch();});
 el('discard-import').addEventListener('click',action(async()=>{clearImport();status('Pasted notes discarded; saved draft unchanged.');}));

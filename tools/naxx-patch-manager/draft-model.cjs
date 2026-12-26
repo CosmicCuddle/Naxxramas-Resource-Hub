@@ -120,6 +120,12 @@ function moveChange(d,expectedRevision,changeId,offset){
  });
 }
 // Keep original text byte-for-byte in private import evidence; only exact "# " headings split.
+// Template prompts are deliberately recognizable. They must be completed
+// before a draft can be considered ready for a public-content preview.
+const templatePrompts=new Set(require('./templates.cjs').flatMap(t=>[...t.source.matchAll(/\[[^\]\r\n]+\]/g)].map(m=>m[0])));
+function unresolvedTemplatePrompts(text){
+ return [...templatePrompts].filter(prompt=>String(text).includes(prompt));
+}
 function previewTextImport(source){
  assert(typeof source==='string'&&source.trim().length&&source.length<=2000000,'Invalid import text');
  const headings=[...source.matchAll(/^# ([^\r\n]+)(?:\r?\n|$)/gm)];
@@ -156,8 +162,10 @@ function reviewDraft(d){
  if(d.updateType==='unknown')errors.push('Release update type is not classified');
  if(!d.classifications.length)errors.push('Release classifications are missing');
  if(!d.changes.length)errors.push('No changes');
+ if(unresolvedTemplatePrompts(d.title).length)errors.push('Patch title contains unfinished template prompts');
  for(const c of d.changes){
   if(!c.description.trim())errors.push(c.id+': description is empty');
+  if(unresolvedTemplatePrompts(c.title+'\n'+c.description).length)errors.push(c.id+': unfinished template prompts');
   if([c.primaryCategoryId,c.updateType,c.changeType].includes('unknown'))errors.push(c.id+': classification is incomplete');
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};

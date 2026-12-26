@@ -61,3 +61,22 @@ test('invalid ownership and duplicate IDs rejected',()=>{
  const e=structuredClone(d);e.changes[0].releaseId='foreign';
  assert.throws(()=>m.validateDraft(e),/ownership/);
 });
+
+test('built-in templates remain prompts and block preview readiness until completed',()=>{
+ const templates=require('./templates.cjs');
+ assert.equal(new Set(templates.map(t=>t.id)).size,templates.length);
+ for(const t of templates){
+  const p=m.previewTextImport(t.source);
+  assert.equal(p.sections.length,1);
+  assert.equal(p.source,t.source);
+ }
+ let d=m.createDraft({version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ d=m.editRelease(d,0,{updateType:'server',classifications:['Gameplay']});
+ d=m.acceptTextImport(d,1,m.previewTextImport(templates[0].source));
+ const id=d.changeIds[0];
+ d=m.editChange(d,2,id,{primaryCategoryId:'general',updateType:'server',changeType:'Fixed'});
+ assert.ok(m.reviewDraft(d).errors.some(x=>x.includes('unfinished template prompts')));
+ d=m.editChange(d,3,id,{title:'Synthetic heading',description:'Synthetic completed description'});
+ assert.equal(m.reviewDraft(d).readyForPreview,true);
+ assert.equal(d.canPublish,false);
+});
