@@ -234,3 +234,15 @@ body.runeforged-steel-ui #unified-patch-preview .unified-heading-index > a {
   padding:8px 10px!important;
   align-self:stretch!important;
 }
+
+/* The public archive uses its own index container, without the legacy
+   change-note-index-buttons height constraint. Retain native scrollbar colors. */
+#unified-patch-preview .unified-heading-index {
+  padding-inline-end:6px;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#806437 #17130f;
+}
+#unified-patch-preview .unified-heading-index::-webkit-scrollbar {width:8px}
+#unified-patch-preview .unified-heading-index::-webkit-scrollbar-track {background:#17130f;border-left:1px solid #2f2921}
+#unified-patch-preview .unified-heading-index::-webkit-scrollbar-thumb {background:linear-gradient(180deg,#9a7738,#654c27);border:2px solid #17130f;border-radius:8px}

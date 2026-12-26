@@ -18,7 +18,7 @@ function releaseIndex(v){
  if(!records.length)return '';
  const aliases=records.map(r=>'<span class="unified-source-index-anchor" id="'+esc(r.indexId)+'"></span>'+r.aliases.filter(a=>a.target===r.indexId).map(a=>'<span class="legacy-anchor" id="'+esc(a.id)+'"></span>').join('')).join('');
  const links=records.flatMap(r=>r.index).map(i=>'<a class="change-note-index-button" href="#'+esc(i.displayTarget)+'">'+esc(i.label)+'</a>').join('');
- return '<nav class="change-note-index unified-release-heading-nav" aria-label="Jump To">'+aliases+'<span class="change-note-index-label">Jump to a change</span><div class="change-note-index-buttons unified-heading-index">'+links+'</div></nav>';
+ return '<nav class="change-note-index unified-release-heading-nav" aria-label="Jump To">'+aliases+'<span class="change-note-index-label">Jump to a change</span><div class="unified-heading-index">'+links+'</div></nav>';
 }
 function releaseNavigation(releases,i){
  const link=(v,label)=>v?'<a class="change-note-index-button" href="#'+esc(v.releaseId)+'">'+label+' · '+esc(v.version)+'</a>':'';

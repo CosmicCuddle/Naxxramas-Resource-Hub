@@ -115,11 +115,6 @@ jobs:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/historical-browser-anchors.cjs
 
-      - name: Unified native shell integration
-        env:
-          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
-        run: node tools/website-revamp/native-shell-browser.cjs
-
       - name: Verify unchanged native Easy Save sources and baseline acceptance test
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
@@ -133,10 +128,17 @@ jobs:
         run: node tools/website-revamp/easy-save-integration-browser.cjs
 
       - name: Materialized candidate Easy Save acceptance
+        id: materialized_editor
+        continue-on-error: true
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
           NAXX_MATERIALIZED_EDITOR: '1'
         run: node tools/website-revamp/easy-save-integration-browser.cjs
+
+      - name: Unified native shell integration
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/native-shell-browser.cjs
 
       - name: Cross-page navigation and guide compatibility
         env:
@@ -147,3 +149,7 @@ jobs:
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
         run: node tools/website-revamp/compare-preview-browser.cjs
+
+      - name: Enforce materialized editor acceptance gate
+        if: always()
+        run: test "${{ steps.materialized_editor.outcome }}" = success
