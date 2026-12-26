@@ -38,3 +38,7 @@ jobs:
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-manager-browser/node_modules/playwright
         run: node --test tools/naxx-patch-manager/dashboard-browser.test.cjs
+      - name: Verify Windows private review launcher and ACL refusal
+        if: matrix.os == 'windows-latest'
+        shell: powershell
+        run: '& .\tools\naxx-patch-manager\windows-review.test.ps1'

@@ -212,6 +212,9 @@ function closeWebsitePreview(){
  el('preview-notices').replaceChildren();el('preview-identity').textContent='';
  el('open-website-preview').hidden=false;el('website-preview-scope').disabled=false;el('open-metadata').hidden=false;el('editor-work').hidden=false;
 }
+function validPreviewId(id){
+ return /^[A-Za-z0-9_-]+$/.test(id)||/^historical-(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,4}$/.test(id);
+}
 function installPreview(html){
  const template=document.createElement('template');template.innerHTML=html;
  const tags=new Set(['SECTION','NAV','H2','H3','P','DIV','A','SPAN','STRONG','ARTICLE','BUTTON','DETAILS','SUMMARY']);
@@ -221,10 +224,13 @@ function installPreview(html){
   if(!tags.has(n.tagName))throw Error('Unexpected preview element.');
   for(const a of n.attributes)if(!attrs.has(a.name))throw Error('Unexpected preview attribute.');
   if(n.hasAttribute('id')){
-   if(!/^[A-Za-z0-9_-]+$/.test(n.id)||ids.has(n.id)||document.getElementById(n.id))throw Error('Unexpected preview identifier.');
+   if(!validPreviewId(n.id)||ids.has(n.id)||document.getElementById(n.id))throw Error('Unexpected preview identifier.');
    ids.add(n.id);
   }
-  if(n.hasAttribute('href')&&(n.tagName!=='A'||!/^#[A-Za-z0-9_-]+$/.test(n.getAttribute('href'))))throw Error('Unexpected preview link.');
+  if(n.hasAttribute('href')){
+   const href=n.getAttribute('href');
+   if(n.tagName!=='A'||!href.startsWith('#')||!validPreviewId(href.slice(1)))throw Error('Unexpected preview link.');
+  }
   if(n.tagName==='BUTTON'&&(n.getAttribute('type')!=='button'||!['true','false'].includes(n.dataset.patchExpand)))throw Error('Unexpected preview button.');
  }
  for(const n of template.content.querySelectorAll('a[href]'))if(!ids.has(n.getAttribute('href').slice(1)))throw Error('Preview link target missing.');

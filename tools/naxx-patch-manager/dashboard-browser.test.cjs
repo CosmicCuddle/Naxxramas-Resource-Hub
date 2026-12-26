@@ -95,8 +95,15 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  assert.equal(await page.locator('#resourceGrid').innerHTML(),'');
  await page.locator('#website-preview-scope').selectOption('archive');
  await page.locator('#open-website-preview').click();
- await page.locator('#website-preview-panel').waitFor({state:'visible'});
+ try{await page.locator('#website-preview-panel').waitFor({state:'visible',timeout:10000});}
+ catch{assert.fail('Full archive preview failed: '+await page.locator('#status').textContent());}
  assert.equal(await page.locator('#resourceGrid .unified-release-card').count(),8);
+ assert.equal(await page.locator('#resourceGrid [id="historical-1.0.6.8.4"]').count(),1);
+ await page.locator('#resourceGrid .unified-release-index a[href="#historical-1.0.6.8.4"]').click();
+ assert.equal(await page.evaluate(()=>window.location.hash),'');
+ assert.equal(await page.locator('#resourceGrid a[href="#historical-1.0.6.7"]').count()>0,true);
+ // Verify narrow dotted-ID exception; do not accept arbitrary paths or external URLs.
+ assert.deepEqual(await page.evaluate(()=>['historical-1.0.6.8.4','historical-1.0.6.7','draft-change-abc','a.b','../file','historical-1..2','https://example.invalid'].map(validPreviewId)),[true,true,true,false,false,false,false]);
  const first=page.locator('#resourceGrid .unified-release-card').first(),second=page.locator('#resourceGrid .unified-release-card').nth(1);
  await first.locator('[data-patch-expand="false"]').click();
  assert.equal(await first.locator('.unified-change-details[open]').count(),0);
