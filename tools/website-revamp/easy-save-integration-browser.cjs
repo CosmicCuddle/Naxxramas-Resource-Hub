@@ -108,7 +108,11 @@ async function run(){
    await page.locator('#contextContent').fill(record.original.content+record.suffix);
    await page.locator('#contextResourceModal button[onclick="saveContextResourceModal()"]').click();
    const expected={...record.original,content:record.original.content+record.suffix};
-   assert.deepEqual(await page.evaluate(id=>DATA.resources.find(r=>r.id===id),record.id),expected,'Native modal changed additional resource fields');
+   const actual=await page.evaluate(id=>DATA.resources.find(r=>r.id===id),record.id);
+   // Report field names and types only. Never print source content, URLs or credentials.
+   const mismatched=[...new Set([...Object.keys(expected),...Object.keys(actual||{})])].filter(k=>!require('node:util').isDeepStrictEqual(expected[k],actual?.[k]));
+   if(mismatched.length)console.log('EDITOR_DIFF '+JSON.stringify({route:record.slug,mode:process.env.NAXX_MATERIALIZED_EDITOR==='1'?'materialized':'fixture',fields:mismatched.map(k=>({field:k,expectedType:typeof expected[k],actualType:typeof actual?.[k],expectedLength:typeof expected[k]==='string'?expected[k].length:undefined,actualLength:typeof actual?.[k]==='string'?actual[k].length:undefined}))}));
+   assert.deepEqual(actual,expected,'Native modal changed additional resource fields');
    await page.getByRole('button',{name:'Save Website Changes'}).click();
    await page.waitForFunction(rev=>NaxxEasySaveSession.load().then(s=>s.revision===rev+1),previous.revision,{timeout:90000});
    await page.getByText('Your combined website update is ready!').waitFor();

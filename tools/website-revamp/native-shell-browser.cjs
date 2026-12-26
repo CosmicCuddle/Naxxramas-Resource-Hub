@@ -188,7 +188,13 @@ async function run(){
  assert.equal(await page.locator('.unified-latest-kicker').count(),1);
  assert.equal(await page.locator('.unified-year-heading').first().textContent(),'2026');
  const headingIndex=await page.locator('.unified-heading-index').first().evaluate(el=>({height:el.clientHeight,scrollable:el.scrollHeight>el.clientHeight}));
- assert.ok(headingIndex.height<=220);assert.equal(headingIndex.scrollable,true);
+ assert.equal(headingIndex.height,220);assert.equal(headingIndex.scrollable,true);
+ const headingRows=await page.locator('.unified-heading-index').first().evaluate(el=>{
+  el.scrollTop=0;
+  const r=el.getBoundingClientRect();
+  return [...el.children].filter(a=>{const b=a.getBoundingClientRect();return b.top>=r.top-1&&b.bottom<=r.bottom+1;}).length;
+ });
+ assert.equal(headingRows,5,'Five complete heading rows must be visible');
  console.log(JSON.stringify({width,visualLayout:layout}));
  await page.evaluate(()=>window.__isolatedPreviewDispose());
  assert.equal(await page.locator('#unified-patch-preview').count(),0);

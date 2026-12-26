@@ -215,3 +215,22 @@ html:has(#unified-patch-preview) {
 #unified-patch-preview .unified-expand-controls {
   scroll-margin-block:12px;
 }
+
+/* Native theme declares a shorter max-height and align-content on heading
+   indexes. Use five complete, equally sized rows in the mounted archive. */
+body.runeforged-steel-ui #unified-patch-preview .unified-heading-index {
+  box-sizing:content-box!important;
+  padding-block:0!important;
+  max-height:220px!important;
+  grid-auto-rows:44px!important;
+  align-content:start!important;
+  align-items:stretch!important;
+}
+body.runeforged-steel-ui #unified-patch-preview .unified-heading-index > a {
+  height:44px!important;
+  min-height:44px!important;
+  box-sizing:border-box!important;
+  margin:0!important;
+  padding:8px 10px!important;
+  align-self:stretch!important;
+}
