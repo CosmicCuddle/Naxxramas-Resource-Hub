@@ -2,6 +2,8 @@
 // Local-only authenticated prototype. No publishing, arbitrary filesystem or Git routes.
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const m=require('./draft-model.cjs'),h=require('./historical-adapter.cjs');
+const taxonomy=require('../website-revamp/historical-search-taxonomy.json');
+const changeTypes=['Added','Buffed','Nerfed','Adjusted','Fixed','Restored','Disabled','Removed','Reverted','Optimised','Documentation','unknown'];
 const token=()=>crypto.randomBytes(32).toString('base64url');
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const cookieName='naxx_local_session';
@@ -49,6 +51,7 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
    attempts++;
    try{
     const body=await readBody(req);strictObject(body,['code']);
+    if(!code)return respond(res,403,{error:'Access code already consumed'});
     if(!equal(body.code,code))return respond(res,401,{error:'Invalid access code'});
     code=null;session={id:token(),expires:Date.now()+sessionMs};
     return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'='+session.id+'; Path=/; HttpOnly; SameSite=Strict'});
@@ -57,28 +60,53 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
   const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim());
   const supplied=cookies.filter(s=>s.startsWith(cookieName+'='));
   if(!session||Date.now()>=session.expires||supplied.length!==1||!equal(supplied[0].slice(cookieName.length+1),session.id))return respond(res,401,{error:'Local login required'});
-  session.expires=Date.now()+sessionMs;
+  const activeSession=session;
+  function stillAuthenticated(){return session===activeSession&&Date.now()<activeSession.expires;}
+  async function authenticatedBody(){
+   const body=await readBody(req);
+   if(!stillAuthenticated())throw Error('Session expired or locked');
+   activeSession.expires=Date.now()+sessionMs;
+   return body;
+  }
   // Additional non-simple header for every authenticated mutation.
   if(req.method==='POST'&&req.headers['x-naxx-local']!=='1')return respond(res,403,{error:'Local request header required'});
   try{
-   if(req.method==='GET'&&req.url==='/api/dashboard')return respond(res,200,{drafts:store.list(),historical:catalogue});
+   if(req.method==='GET'&&req.url==='/api/dashboard')return respond(res,200,{drafts:store.list(),historical:catalogue,categories:taxonomy.categories,updateTypes:taxonomy.updateTypes,changeTypes});
+   if(req.method==='GET'&&req.url==='/api/session')return respond(res,200,{ok:true});
    if(req.method==='POST'&&req.url==='/api/logout'){session=null;return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'});}
    if(req.method==='POST'&&req.url==='/api/create'){
-    const body=await readBody(req);strictObject(body,['version','title','entryDate']);
+    const body=await authenticatedBody();strictObject(body,['version','title','entryDate']);
     return respond(res,201,view(store.create(h.newDraftAgainstArchive(archive,body))));
    }
    if(req.method==='POST'&&req.url==='/api/open-history'){
-    const body=await readBody(req);strictObject(body,['releaseId','entryDate']);
+    const body=await authenticatedBody();strictObject(body,['releaseId','entryDate']);
     const existing=store.list().find(d=>d.id===h.stableId(body.releaseId));
     if(existing)return respond(res,200,view(store.load(existing.id)));
     return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
    }
-   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release))?$/.exec(req.url);
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept))?$/.exec(req.url);
    if(match&&uuid.test(match[1])){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
     if(req.method==='POST'&&op){
-     const body=await readBody(req);strictObject(body,['revision','changeId','patch','offset']);
+     const body=await authenticatedBody();
+     if(op==='import-preview'){
+      strictObject(body,['revision','source']);
+      if(body.revision!==d.draftRevision)throw Error('Draft revision conflict');
+      const preview=m.previewTextImport(body.source),reviewId=token();
+      activeSession.importReview={reviewId,id,revision:d.draftRevision,preview};
+      return respond(res,200,{reviewId,sections:preview.sections,sourceSha256:preview.sourceSha256});
+     }
+     if(op==='import-accept'){
+      strictObject(body,['revision','reviewId']);
+      const review=activeSession.importReview;
+      if(!review||!equal(body.reviewId,review.reviewId)||review.id!==id||review.revision!==body.revision)throw Error('Import review required');
+      const next=m.acceptTextImport(d,body.revision,review.preview);
+      const saved=store.save(id,body.revision,next);
+      delete activeSession.importReview;
+      return respond(res,200,view(saved));
+     }
+     strictObject(body,['revision','changeId','patch','offset']);
      let next;
      if(op==='edit')next=m.editChange(d,body.revision,body.changeId,body.patch);
      if(op==='add')next=m.addChange(d,body.revision,body.patch);
@@ -90,6 +118,7 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
    return respond(res,404,{error:'Unsupported local operation'});
   }catch(e){
    // Do not reflect imported notes, filesystem paths, or stack traces.
+   if(e.message==='Session expired or locked')return respond(res,401,{error:'Local login required'});
    const conflict=/conflict|Duplicate|already exists/.test(e.message);
    return respond(res,conflict?409:400,{error:conflict?'Draft conflict or duplicate version; reload before editing':'Operation refused; verify the supplied fields or workspace state'});
   }

@@ -26,7 +26,10 @@ test('private API locked, local static shell allowed, strict login and origin',a
  assert.equal((await request('/api/dashboard')).data.historical.length,7);
  assert.equal((await request('/api/login',{code:app.accessCode})).res.status,403);
  assert.equal((await request('/api/create',{version:'1.0.7.0.0',title:'Synthetic',entryDate:'2026-12-26'},{'X-NAXX-Local':'0'})).res.status,403);
- assert.equal((await request('/api/dashboard',undefined,{Host:'example.invalid'})).res.status,403);
+ const hostileHost=await new Promise((resolve,reject)=>{
+  require('node:http').get(app.origin+'/api/dashboard',{headers:{Host:'example.invalid'}},res=>{res.resume();resolve(res.statusCode);}).on('error',reject);
+ });
+ assert.equal(hostileHost,403);
  assert.equal((await request('/api/logout',{})).res.status,200);
  assert.equal((await request('/api/dashboard')).res.status,401);
 });
@@ -49,4 +52,31 @@ test('historical open is stable and source snapshot never returned to dashboard'
  const {data:b}=await request('/api/open-history',{releaseId:'historical-1.0.6.8.4',entryDate:'2026-10-09'});
  assert.equal(a.id,b.id);assert.equal(store.list().length,1);
  assert.equal(store.load(a.id).historicalOrigin.announcement,'suppressed-historical');
+});
+
+test('concurrent login consumes code only once',async t=>{
+ const {app,request}=await fixture(t);
+ const results=await Promise.all([request('/api/login',{code:app.accessCode}),request('/api/login',{code:app.accessCode})]);
+ assert.deepEqual(results.map(x=>x.res.status).sort(),[200,403]);
+});
+test('import requires a revision-bound server-side review and preserves original source',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id,source='# A\nFixture\n# B\n<script>fixture</script>';
+ assert.equal((await request(base+'/import-accept',{revision:0,reviewId:'invalid'})).res.status,400);
+ const {data:p}=await request(base+'/import-preview',{revision:0,source});
+ assert.equal(p.sections.length,2);assert.equal(store.load(a.id).changes.length,0);
+ const {res,data:b}=await request(base+'/import-accept',{revision:0,reviewId:p.reviewId});
+ assert.equal(res.status,200);assert.equal(b.changes.length,2);
+ assert.equal(store.load(a.id).imports[0].source,source);
+ assert.equal((await request(base+'/import-accept',{revision:0,reviewId:p.reviewId})).res.status,400);
+ const {data:q}=await request(base+'/import-preview',{revision:1,source:'# C\nFixture'});
+ await request(base+'/edit',{revision:1,changeId:b.changes[0].id,patch:{title:'Edited'}});
+ assert.equal((await request(base+'/import-accept',{revision:1,reviewId:q.reviewId})).res.status,409);
+});
+test('expired session refuses reads and mutations',async t=>{
+ const {request,login}=await fixture(t,{sessionMs:100});await login();
+ await new Promise(resolve=>setTimeout(resolve,180));
+ assert.equal((await request('/api/session')).res.status,401);
+ assert.equal((await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'})).res.status,401);
 });
