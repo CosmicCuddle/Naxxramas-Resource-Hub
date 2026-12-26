@@ -10,7 +10,7 @@ const cookieName='naxx_local_session';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 function view(d){
  return {id:d.id,version:d.version,title:d.title,entryDate:d.entryDate,updateType:d.updateType,classifications:d.classifications,draftRevision:d.draftRevision,changes:d.changes,
-  historical:d.historicalOrigin?{releaseId:d.historicalOrigin.releaseId,dates:d.historicalOrigin.dates}:null,review:m.reviewDraft(d)};
+  clientFiles:d.clientFiles||[],historical:d.historicalOrigin?{releaseId:d.historicalOrigin.releaseId,dates:d.historicalOrigin.dates}:null,review:m.reviewDraft(d)};
 }
 const staticFiles=new Map([['/',['dashboard.html','text/html; charset=utf-8']],['/dashboard.js',['dashboard.js','text/javascript; charset=utf-8']],['/dashboard.css',['dashboard.css','text/css; charset=utf-8']],['/approved-preview.css',['../website-revamp/native-preview.css','text/css; charset=utf-8']]]);
 function strictObject(body,keys){
@@ -101,7 +101,7 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     if(existing)return respond(res,200,view(store.load(existing.id)));
     return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
    }
-   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard|preview|export))?$/.exec(req.url);
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard|preview|export|client-add|client-edit))?$/.exec(req.url);
    if(match&&uuid.test(match[1])){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
@@ -167,6 +167,8 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
      if(op==='add')next=m.addChange(d,body.revision,body.patch);
      if(op==='move')next=m.moveChange(d,body.revision,body.changeId,body.offset);
      if(op==='release')next=m.editRelease(d,body.revision,body.patch);
+     if(op==='client-add')next=m.addClientFile(d,body.revision,body.patch);
+     if(op==='client-edit')next=m.editClientFile(d,body.revision,body.changeId,body.patch);
      return respond(res,200,view(store.save(id,body.revision,next)));
     }
    }

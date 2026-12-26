@@ -282,3 +282,17 @@ test('private package review is authenticated and never overwrites a local draft
  assert.equal((await request('/api/package-accept',{reviewId:c.reviewId})).res.status,409);
  assert.equal(store.list().length,2);
 });
+
+test('authenticated client metadata editing is revision checked and exports exact records',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Synthetic client record',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id,patch={filename:'patch-V.mpq',packageVersion:'fixture',sizeBytes:100,sha256:'a'.repeat(64),compatibility:'fixture',requirement:'optional',downloadUrl:'https://example.invalid/patch-V.mpq',instructions:'fixture'};
+ const {res,data:b}=await request(base+'/client-add',{revision:0,patch});
+ assert.equal(res.status,200);assert.equal(b.clientFiles[0].verification,'unverified');
+ assert.equal((await request(base+'/client-edit',{revision:0,changeId:b.clientFiles[0].id,patch:{requirement:'required'}})).res.status,409);
+ assert.equal((await request(base+'/client-edit',{revision:1,changeId:b.clientFiles[0].id,patch:{verification:'verified'}})).res.status,400);
+ const {data:c}=await request(base+'/client-edit',{revision:1,changeId:b.clientFiles[0].id,patch:{requirement:'required'}});
+ assert.equal(c.clientFiles[0].requirement,'required');
+ const {data:zip}=await request(base+'/export',{revision:2});
+ assert.deepEqual(require('./private-export.cjs').inspectSavedRevision(zip).draft,store.load(a.id));
+});

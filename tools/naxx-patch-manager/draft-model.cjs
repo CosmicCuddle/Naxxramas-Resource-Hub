@@ -68,6 +68,7 @@ function validateDraft(d){
   assert(typeof c.description==='string'&&c.description.length<=1000000,'Invalid description');
   assert(categories.has(c.primaryCategoryId)&&updates.has(c.updateType)&&actions.has(c.changeType),'Invalid change classification');
  }
+ if(own(d,'clientFiles'))require('./client-files.cjs').validateClientFiles(d.clientFiles);
  if(own(d,'packageOrigins')){
   assert(Array.isArray(d.packageOrigins)&&d.packageOrigins.length>=1&&d.packageOrigins.length<=32,'Invalid package provenance');
   const seen=new Set();
@@ -119,6 +120,12 @@ function editChange(d,expectedRevision,changeId,patch){
   const c=next.changes.find(c=>c.id===changeId);assert(c,'Change not found');
   for(const k of allowed)if(own(patch,k))c[k]=copy(patch[k]);
  });
+}
+function addClientFile(d,expectedRevision,input){
+ return mutate(d,expectedRevision,next=>{next.clientFiles=require('./client-files.cjs').addClientFile(next.clientFiles||[],input);});
+}
+function editClientFile(d,expectedRevision,id,patch){
+ return mutate(d,expectedRevision,next=>{next.clientFiles=require('./client-files.cjs').editClientFile(next.clientFiles||[],id,patch);});
 }
 function moveChange(d,expectedRevision,changeId,offset){
  assert(offset===-1||offset===1,'Invalid move direction');
@@ -183,6 +190,7 @@ function reviewDraft(d){
  if(d.updateType==='unknown')errors.push('Release update type is not classified');
  if(!d.classifications.length)errors.push('Release classifications are missing');
  if(!d.changes.length)errors.push('No changes');
+ for(const c of d.clientFiles||[])errors.push(c.filename+': client file is unverified; publication review required');
  if(unresolvedTemplatePrompts(d.title).length)errors.push('Patch title contains unfinished template prompts');
  for(const c of d.changes){
   if(!c.description.trim())errors.push(c.id+': description is empty');
@@ -191,4 +199,4 @@ function reviewDraft(d){
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};
 }
-module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
+module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};

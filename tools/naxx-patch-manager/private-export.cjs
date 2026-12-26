@@ -11,7 +11,7 @@ const keys=['schemaVersion','id','version','title','entryDate','status','updateT
 const changeKeys=['id','releaseId','title','description','primaryCategoryId','updateType','changeType'];
 function validateExportDraft(d){
  m.validateDraft(d);
- assert.ok(Object.keys(d).every(k=>keys.includes(k)||k==='changes'),'Unexpected private draft field');
+ assert.ok(Object.keys(d).every(k=>keys.includes(k)||k==='changes'||k==='clientFiles'),'Unexpected private draft field');
  assert.ok(uuid.test(d.id)&&d.publicationRevision===0,'Unsupported private release identity');
  assert.ok(d.changes.every(c=>uuid.test(c.id)&&Object.keys(c).length===changeKeys.length&&changeKeys.every(k=>Object.hasOwn(c,k))),'Unexpected change record');
  const seen=new Set(),sources=new Set();
@@ -26,7 +26,7 @@ function validateExportDraft(d){
  return true;
 }
 function reviewReport(d){
- return {schemaVersion:1,draftId:d.id,draftRevision:d.draftRevision,...m.reviewDraft(d),packageScope:'saved-revision-only',unsupported:['client-files','contributions','media'],canImport:false,canPublish:false};
+ return {schemaVersion:1,draftId:d.id,draftRevision:d.draftRevision,...m.reviewDraft(d),packageScope:'saved-revision-only',unsupported:d.clientFiles?['client-file-binaries','contributions','media']:['client-files','contributions','media'],canImport:false,canPublish:false};
 }
 function zipStored(files){
  assert.equal(files.size,names.length,'Incomplete package');
@@ -51,21 +51,22 @@ function zipStored(files){
 function inspectSavedRevision(input){
  const p=validatePrivatePackage(input);
  assert.ok(Object.keys(p.release).every(k=>keys.includes(k)),'Unsupported release field');
- assert.deepEqual(p.clientFiles,[],'Client file records not supported yet');
+ if(p.clientFiles.length)require('./client-files.cjs').validateClientFiles(p.clientFiles);
  assert.deepEqual(p.contributions,[],'Contribution records not supported yet');
- const d={...p.release,changes:p.changes};
+ const d={...p.release,changes:p.changes,...(p.clientFiles.length?{clientFiles:p.clientFiles}:{})};
  validateExportDraft(d);
  assert.deepEqual(p.validation,reviewReport(d),'Validation report does not match draft');
  return {draft:d,archiveSha256:p.archiveSha256,canImport:false,canPublish:false};
 }
 function exportSavedRevision(d){
  validateExportDraft(d);
- const {changes,...release}=d;
+ const {changes,clientFiles,...release}=d;
+ assert.ok(clientFiles===undefined||clientFiles.length>0,'Empty explicit client inventory not supported');
  const files=new Map([
-  ['release.json',json(release)],['changes.json',json(changes)],['client-files.json',json([])],['contributions.json',json([])],
+  ['release.json',json(release)],['changes.json',json(changes)],['client-files.json',json(clientFiles||[])],['contributions.json',json([])],
   ['validation-report.json',json(reviewReport(d))],
   ['CHANGELOG.md',Buffer.from('# Private draft — '+d.version+'\n\n'+changes.map(c=>'# '+c.title+'\n'+c.description).join('\n\n')+'\n','utf8')],
-  ['README.md',Buffer.from('NAXX private saved-revision review package.\nNot approved for publication or automatic import.\nIncludes original import evidence and historical origin where present.\nClient files, contributions, media, earlier revisions and unfinished recovery copies are not included. This is not a workspace backup.\nKeep private; do not commit, share or upload without owner review.\n','utf8')]
+  ['README.md',Buffer.from('NAXX private saved-revision review package.\nNot approved for publication or automatic import.\nIncludes original import evidence and historical origin where present.\n'+(clientFiles?'Client file metadata is unverified. File binaries, contributions, media, earlier revisions and unfinished recovery copies are not included.':'Client files, contributions, media, earlier revisions and unfinished recovery copies are not included.')+' This is not a workspace backup.\nKeep private; do not commit, share or upload without owner review.\n','utf8')]
  ]);
  const manifest={schemaVersion:1,kind:'naxx-private-review',files:[...files].map(([path,b])=>({path,size:b.length,sha256:sha(b)}))};
  files.set('package-manifest.json',json(manifest));

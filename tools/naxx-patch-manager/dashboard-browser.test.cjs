@@ -277,7 +277,23 @@ test('private ZIP review and import in browser is explicit and refuses duplicate
  await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();
  await page.locator('#package-review').waitFor({state:'visible'});await page.locator('#accept-package').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Private package imported as a new local draft.');
- assert.deepEqual(store.load(d.id).changes,d.changes);assert.equal(store.load(d.id).draftRevision,0);
+ await page.locator('#open-client-files').click();
+ await page.locator('#client-filename').fill('patch-V.mpq');
+ await page.locator('#client-version').fill('synthetic-1');
+ await page.locator('#client-size').fill('1234');
+ await page.locator('#client-sha').fill('a'.repeat(64));
+ await page.locator('#client-requirement').selectOption('required');
+ await page.locator('#client-url').fill('https://example.invalid/patch-V.mpq');
+ await page.getByRole('button',{name:'Save client record',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Private client file record saved'));
+ const record=store.load(d.id).clientFiles[0];
+ assert.equal(record.filename,'patch-V.mpq');assert.equal(record.verification,'unverified');
+ await page.locator('#open-client-files').click();
+ await page.locator('#client-select').selectOption(record.id);
+ assert.equal(await page.locator('#client-version').inputValue(),'synthetic-1');
+ await page.locator('#close-client-files').click();
+
+ assert.deepEqual(store.load(d.id).changes,d.changes);assert.equal(store.load(d.id).draftRevision,1);
  await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('duplicate version'));
  assert.equal(store.list().length,1);assert.deepEqual(unexpected,[]);
