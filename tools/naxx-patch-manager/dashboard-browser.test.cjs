@@ -24,6 +24,7 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#date').fill('2026-12-26');
  await page.getByRole('button',{name:'Create private draft',exact:true}).click();
  await page.locator('#editor-title').waitFor({state:'visible'});
+ await page.locator('#auto-recovery').uncheck();
  await page.locator('#import-source').fill('# First fixture\n<script>window.__fixtureExecuted=true</script>\n# Second fixture\nExample text');
  await page.locator('#preview-import').click();
  await page.locator('#import-review').waitFor({state:'visible'});
@@ -99,11 +100,27 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  saved=store.load(id);
  await page.locator('#drafts button').first().click();
  await page.waitForFunction(()=>document.querySelector('#change-title').value==='Edited fixture');
+ await page.locator('#auto-recovery').check();
  await page.locator('#import-source').fill('Unsaved synthetic paste');
+ await page.waitForFunction(()=>document.querySelector('#scratch-state').textContent==='Unfinished input protected locally.');
+ assert.equal(store.getScratch(id).source,'Unsaved synthetic paste');
+ assert.deepEqual(store.load(id),saved);
  await page.locator('#save-scratch').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Recovery copy saved privately'));
  assert.equal(store.getScratch(id).source,'Unsaved synthetic paste');
  assert.deepEqual(store.load(id),saved);
+ // Independent writer advances the recovery generation. Automatic capture
+ // must not claim or replace that generation without explicit review.
+ const old=store.getScratch(id);
+ const foreign=store.saveScratch(id,old.generation,{baseRevision:saved.draftRevision,source:'Independent recovery fixture'});
+ await page.locator('#import-source').fill('Newer unsaved local input');
+ await page.waitForFunction(()=>document.querySelector('#scratch-state').textContent.includes('Earlier recovery copy found'));
+ assert.deepEqual(store.getScratch(id),foreign);
+ await page.locator('#import-source').fill('Unsaved synthetic paste');
+ await page.locator('#review-scratch').click();
+ await page.locator('#save-scratch').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Recovery copy saved privately'));
+ assert.equal(store.getScratch(id).source,'Unsaved synthetic paste');
  await page.locator('#discard-import').click();
  await page.locator('#review-scratch').click();
  await page.locator('#scratch-review').waitFor({state:'visible'});
