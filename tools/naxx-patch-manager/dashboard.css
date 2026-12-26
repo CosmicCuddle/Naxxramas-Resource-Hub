@@ -13,3 +13,5 @@
 #website-preview-panel{border:1px solid #40372d;background:#11100e;padding:12px;min-width:0}#preview-notices{color:#eacb8a;font-size:13px;max-height:180px;overflow:auto}#resourceGrid{display:grid;min-width:0}#resourceGrid .card,#resourceGrid .unified-archive-panel{background:#191613;border:1px solid #40372d;border-radius:4px;padding:16px}#resourceGrid .change-note-index-button{background:#17130f;color:#eacb8a;border:1px solid #554936;border-radius:3px;padding:8px 10px;text-decoration:none}#resourceGrid .rich-line{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}#resourceGrid .rich-blank-line{min-height:1em}#resourceGrid .unified-latest-label,#resourceGrid .unified-latest-kicker{display:none}body:has(#website-preview-panel:not([hidden])){--naxx-patch-scroll-top:12px;--naxx-patch-scroll-bottom:12px}
 
 #package-changes{max-height:380px;overflow:auto}#package-changes pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}#package-digest{overflow-wrap:anywhere;font-size:12px}
+
+#media-list pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}#media-panel{border:1px solid #40372d;padding:12px;margin:12px 0;background:#11100e}

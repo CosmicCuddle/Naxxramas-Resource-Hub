@@ -31,7 +31,7 @@ test('ZIP reader refuses unsafe paths, nonregular entries and unsupported flags'
  assert.throws(()=>validatePrivatePackage(zip(files)),/path/);
  assert.throws(()=>validatePrivatePackage(zip(fixture(),{attrs:0xa0000000})),/Nonregular/);
  assert.throws(()=>validatePrivatePackage(zip(fixture(),{flags:1})),/flags/);
- const extra=fixture();extra.set('media/fixture.png',Buffer.from('test'));assert.throws(()=>validatePrivatePackage(zip(extra)),/directory/);
+ const extra=fixture();extra.set('media/fixture.png',Buffer.from('test'));assert.throws(()=>validatePrivatePackage(zip(extra)),/path|directory/);
 });
 test('ZIP integrity and manifest integrity failures are detected separately',()=>{
  const corrupted=zip(fixture());corrupted[30+'release.json'.length]^=1;

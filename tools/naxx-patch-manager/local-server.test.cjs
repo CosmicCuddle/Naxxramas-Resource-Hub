@@ -296,3 +296,19 @@ test('authenticated client metadata editing is revision checked and exports exac
  const {data:zip}=await request(base+'/export',{revision:2});
  assert.deepEqual(require('./private-export.cjs').inspectSavedRevision(zip).draft,store.load(a.id));
 });
+
+test('private screenshot save is revision checked and excludes image bytes from normal API views',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Synthetic media',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id,{data:b}=await request(base+'/add',{revision:0,patch:{title:'Fixture'}});
+ const patch={changeId:b.changes[0].id,filename:'fixture.png',caption:'Synthetic',altText:'Test image',data:require('./media-fixture.cjs').png().toString('base64')};
+ const {res,data:c}=await request(base+'/media-add',{revision:1,patch});
+ assert.equal(res.status,200);assert.equal(c.media.length,1);assert.equal(c.media[0].data,undefined);
+ assert.equal(store.load(a.id).media[0].data,patch.data);
+ assert.equal((await request(base+'/media-add',{revision:1,patch})).res.status,409);
+ assert.equal((await request(base+'/media-add',{revision:2,patch:{...patch,data:'AAAA'}})).res.status,400);
+ const {data:zip}=await request(base+'/export',{revision:2});
+ assert.deepEqual(require('./private-export.cjs').inspectSavedRevision(zip).draft,store.load(a.id));
+ const {data:restored}=await request(base+'/restore',{revision:2,sourceRevision:1});
+ assert.deepEqual(restored.media,[]);assert.equal(store.readRevision(a.id,2).media[0].data,patch.data);
+});

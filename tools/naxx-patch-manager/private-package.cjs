@@ -3,6 +3,7 @@
 // No filesystem extraction, execution, remote fetch, draft writes or publication.
 const assert=require('node:assert/strict'),{createHash}=require('node:crypto'),{inflateRawSync}=require('node:zlib');
 const names=Object.freeze(['release.json','changes.json','client-files.json','contributions.json','validation-report.json','CHANGELOG.md','README.md','package-manifest.json']);
+const mediaPath=/^media\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.png$/;
 const maxArchive=8*1024*1024,maxEntry=4*1024*1024,maxExpanded=8*1024*1024;
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -15,7 +16,7 @@ function readZip(input){
  // Deliberately no ZIP64, spanning, trailing data or comments in this initial subset.
  check(u32(eo)===0x06054b50&&u16(eo+4)===0&&u16(eo+6)===0&&u16(eo+20)===0,'Unsupported ZIP footer');
  const count=u16(eo+10),centralSize=u32(eo+12),central=u32(eo+16);
- check(count===names.length&&u16(eo+8)===count&&central+centralSize===eo,'Invalid ZIP directory');
+ check(count>=names.length&&count<=names.length+8&&u16(eo+8)===count&&central+centralSize===eo,'Invalid ZIP directory');
  const files=new Map(),ranges=[];let at=central,total=0;
  for(let i=0;i<count;i++){
   check(at+46<=eo&&u32(at)===0x02014b50,'Invalid ZIP central entry');
@@ -24,7 +25,7 @@ function readZip(input){
   check((flags&~0x800)===0&&[0,8].includes(method)&&disk===0,'Unsupported ZIP flags or method');
   check(extra===0&&comment===0&&at+46+length<=eo,'Unsupported ZIP entry metadata');
   const name=decode(b.subarray(at+46,at+46+length));
-  check(names.includes(name)&&!files.has(name),'Unexpected or duplicate ZIP path');
+  check((names.includes(name)||mediaPath.test(name))&&!files.has(name),'Unexpected or duplicate ZIP path');
   const unixType=(attrs>>>16)&0xf000;
   check((unixType===0||unixType===0x8000)&&!(attrs&0x10),'Nonregular ZIP entry');
   check(size<=maxEntry&&compressed<=maxArchive&&total+size<=maxExpanded,'ZIP expansion limit exceeded');
@@ -42,7 +43,7 @@ function readZip(input){
   check(out.length===size&&crc32(out)===crc,'ZIP entry integrity failed');
   files.set(name,out);ranges.push([local,end]);total+=size;at+=46+length;
  }
- check(at===eo,'Unexpected ZIP directory bytes');
+ check(at===eo&&names.every(n=>files.has(n)),'Incomplete ZIP directory');
  ranges.sort((a,b)=>a[0]-b[0]);let next=0;
  for(const [start,end] of ranges){check(start===next,'Overlapping or hidden ZIP local data');next=end;}
  check(next===central,'Hidden ZIP data');
@@ -53,7 +54,7 @@ const exact=(x,keys)=>plainObject(x)&&Object.keys(x).length===keys.length&&keys.
 function validatePrivatePackage(input){
  const files=readZip(input),json=name=>JSON.parse(decode(files.get(name)));
  const manifest=json('package-manifest.json');
- check(exact(manifest,['schemaVersion','kind','files'])&&manifest.schemaVersion===1&&manifest.kind==='naxx-private-review'&&Array.isArray(manifest.files)&&manifest.files.length===names.length-1,'Unsupported private package manifest');
+ check(exact(manifest,['schemaVersion','kind','files'])&&manifest.schemaVersion===1&&manifest.kind==='naxx-private-review'&&Array.isArray(manifest.files)&&manifest.files.length===files.size-1,'Unsupported private package manifest');
  const seen=new Set();
  for(const f of manifest.files){
   check(exact(f,['path','size','sha256'])&&f.path!=='package-manifest.json'&&files.has(f.path)&&!seen.has(f.path),'Invalid manifest inventory');
@@ -65,6 +66,16 @@ function validatePrivatePackage(input){
  // Only envelope validation. These are untrusted records, not an approval or
  // import-ready release. Full semantic checks and media handling are later gates.
  check(plainObject(release)&&Array.isArray(changes)&&Array.isArray(clientFiles)&&Array.isArray(contributions)&&plainObject(validation),'Invalid package record envelope');
+ const media=release.media;
+ const paths=[...files.keys()].filter(n=>mediaPath.test(n));
+ check(media===undefined?paths.length===0:Array.isArray(media)&&media.length>0&&media.length===paths.length,'Media inventory mismatch');
+ if(media) {
+  const ids=new Set();
+  for(const item of media){
+   check(plainObject(item)&&typeof item.id==='string'&&mediaPath.test('media/'+item.id+'.png')&&!ids.has(item.id)&&files.has('media/'+item.id+'.png')&&!Object.hasOwn(item,'data'),'Invalid media inventory');
+   ids.add(item.id);
+  }
+ }
  decode(files.get('CHANGELOG.md'));decode(files.get('README.md'));
  return {format:'naxx-private-review-v1',archiveSha256:sha(input),manifest,release,changes,clientFiles,contributions,validation,files,canImport:false,canPublish:false};
 }

@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null,clientOpen=false,clientDirty=false;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null,clientOpen=false,clientDirty=false,mediaOpen=false;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
@@ -57,7 +57,7 @@ function scheduleSave(){
   void runSave(true);
  },1200);
 }
-window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||mediaOpen||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=true;
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
  controls.forEach(x=>x.disabled=true);
@@ -92,7 +92,7 @@ function displayScratch(s){
 }
 function clearImport(){cancelScratch();el('import-file').value='';el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
- closeClientFiles();
+ closeMedia();closeClientFiles();
  clearPackageReview();el('package-file').value='';
  closeWebsitePreview();closeMetadata();
  cancelScratch();scratchOwner=null;scratchPaused=false;clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
@@ -104,7 +104,7 @@ async function api(url,body){
  const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify(body)};
  const res=await fetch(url,options),data=await res.json();
  if(!res.ok){if(res.status===401&&url!=='/api/login'){
- const hadUnsaved=dirty||metadataDirty||clientDirty||!!el('import-source').value.trim();
+ const hadUnsaved=dirty||metadataDirty||clientDirty||mediaOpen||!!el('import-source').value.trim();
  lockView();throw Error(hadUnsaved?'Session expired. Saved revisions retained; unsaved input was not saved. Restart local manager.':'Session expired. Saved drafts retained. Restart local manager.');
  }throw Error(data.error||'Request failed');}
  return data;
@@ -112,7 +112,7 @@ async function api(url,body){
 function button(parent,label,fn){
  const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action(fn));parent.append(b);return b;
 }
-function checkDirty(){if(clientOpen)throw Error('Save or close the client record before switching.');if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
+function checkDirty(){if(mediaOpen)throw Error('Save or close the media panel before switching.');if(clientOpen)throw Error('Save or close the client record before switching.');if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
 function clearPackageReview(){
  packageReviewId=null;el('package-review').hidden=true;el('package-summary').textContent='';el('package-digest').textContent='';el('package-changes').replaceChildren();
 }
@@ -142,6 +142,9 @@ el('review-package').addEventListener('click',action(async()=>{
  for(const c of p.draft.clientFiles||[]){
   const detail=document.createElement('details'),heading=document.createElement('summary'),body=document.createElement('pre');
   heading.textContent='Client file: '+c.filename+' — unverified';body.textContent=JSON.stringify(c,null,2);detail.append(heading,body);el('package-changes').append(detail);
+ }
+ for(const item of p.draft.media||[]){
+  const line=document.createElement('p');line.textContent='Private screenshot: '+item.filename+' · '+item.width+' × '+item.height+' · '+item.sha256+' · '+item.altText;el('package-changes').append(line);
  }
  for(const error of p.draft.review.errors){const line=document.createElement('p');line.textContent=error;el('package-changes').append(line);}
  el('package-review').hidden=false;status('Private package reviewed. No draft has been created.');
@@ -181,7 +184,7 @@ function choose(id){
  setDirty(false);
 }
 function show(d,id,mode='open'){
- closeClientFiles();
+ closeMedia();closeClientFiles();
  closeWebsitePreview();closeMetadata();
  cancelScratch();clearScratchReview();
  if(!draft||draft.id!==d.id)clearImport();
@@ -205,7 +208,7 @@ function currentPatch(){
  return {title:el('change-title').value,description:el('description').value,primaryCategoryId:el('category').value,updateType:el('update-type').value,changeType:el('change-type').value};
 }
 async function runSave(automatic=false){
- if(busy||!selected||metadataOpen||websitePreviewOpen||clientOpen)return;
+ if(busy||!selected||metadataOpen||websitePreviewOpen||clientOpen||mediaOpen)return;
  cancelSave();
  if(!dirty){if(!automatic)status('No unsaved changes.');return;}
  if(!el('edit-form').checkValidity()){
@@ -240,7 +243,7 @@ el('autosave').addEventListener('change',()=>{
 el('edit-form').addEventListener('submit',e=>{e.preventDefault();void runSave(false);});
 document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!el('editor').hidden&&!el('dashboard').hidden){
-  e.preventDefault();if(websitePreviewOpen)return;if(clientOpen)el('client-form').requestSubmit();else if(metadataOpen)el('metadata-form').requestSubmit();else void runSave(false);
+  e.preventDefault();if(websitePreviewOpen)return;if(mediaOpen)el('media-form').requestSubmit();else if(clientOpen)el('client-form').requestSubmit();else if(metadataOpen)el('metadata-form').requestSubmit();else void runSave(false);
  }
 });
 function closeWebsitePreview(){
@@ -315,6 +318,37 @@ el('open-website-preview').addEventListener('click',action(async()=>{
  status('Private saved-revision preview opened.');
 }));
 el('close-website-preview').addEventListener('click',action(async()=>{closeWebsitePreview();status('Returned to editing.');}));
+function closeMedia(){
+ mediaOpen=false;el('media-panel').hidden=true;el('open-media').hidden=false;
+ el('media-file').value='';el('media-caption').value='';el('media-alt').value='';
+ el('media-change').replaceChildren();el('media-list').replaceChildren();el('editor-work').hidden=false;
+}
+el('open-media').addEventListener('click',action(async()=>{
+ checkSwitch();cancelSave();cancelScratch();
+ if(!draft.changes.length)throw Error('Create a change before attaching screenshots.');
+ options('media-change',draft.changes.map(c=>[c.id,c.title]));
+ if(selected)el('media-change').value=selected.id;
+ el('media-list').replaceChildren();
+ for(const item of draft.media||[]){
+  const detail=document.createElement('details'),heading=document.createElement('summary'),body=document.createElement('pre');
+  heading.textContent=item.filename+' — '+item.width+' × '+item.height;
+  const target=draft.changes.find(c=>c.id===item.changeId);
+  body.textContent='Change: '+target?.title+'\nCaption: '+item.caption+'\nDescription: '+item.altText+'\nSHA256: '+item.sha256;
+  detail.append(heading,body);el('media-list').append(detail);
+ }
+ mediaOpen=true;el('media-panel').hidden=false;el('editor-work').hidden=true;el('open-media').hidden=true;
+}));
+el('media-form').addEventListener('submit',action(async()=>{
+ if(!mediaOpen)return;
+ const file=el('media-file').files[0];
+ if(!file||file.size===0||file.size>1024*1024||!file.name.toLowerCase().endsWith('.png'))throw Error('Choose a nonempty PNG up to 1 MiB.');
+ const changeId=el('media-change').value,bytes=new Uint8Array(await file.arrayBuffer());
+ let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ const patch={changeId,filename:file.name,caption:el('media-caption').value,altText:el('media-alt').value,data:btoa(binary)};
+ const next=await api('/api/draft/'+draft.id+'/media-add',{revision:draft.draftRevision,patch});
+ show(next,changeId,'mutation');status('Private screenshot saved. Publication disabled.');
+}));
+el('close-media').addEventListener('click',action(async()=>{closeMedia();status('Media panel closed. Unsaved fields discarded.');}));
 const clientFields={'client-filename':'filename','client-version':'packageVersion','client-size':'sizeBytes','client-sha':'sha256','client-compatibility':'compatibility','client-requirement':'requirement','client-url':'downloadUrl','client-instructions':'instructions'};
 function fillClientRecord(id){
  const record=(draft?.clientFiles||[]).find(c=>c.id===id);

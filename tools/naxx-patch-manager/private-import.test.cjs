@@ -50,3 +50,15 @@ test('client metadata survives canonical ZIP transfer and retains unverified sta
  assert.deepEqual(inspectSavedRevision(exportSavedRevision(saved).zip).draft,saved);
  assert.ok(m.reviewDraft(saved).errors.some(x=>x.includes('client file is unverified')));
 });
+
+test('canonical package transfers private PNG media and unchanged change identity',t=>{
+ const store=fixture(t);
+ let d=m.createDraft({version:'99.0.0.0.1',title:'Synthetic image transfer',entryDate:'2026-12-26'});
+ d=m.addChange(d,0,{title:'Fixture'});
+ d=m.addMedia(d,1,{changeId:d.changeIds[0],filename:'fixture.png',caption:'Test',altText:'Synthetic image',data:require('./media-fixture.cjs').png().toString('base64')});
+ const e=exportSavedRevision(d),p=preparePackage(e.zip,archive,store);
+ assert.equal(store.list().length,0);
+ const saved=acceptPackage(p,store);
+ assert.deepEqual(saved.media,d.media);
+ assert.deepEqual(inspectSavedRevision(exportSavedRevision(saved).zip).draft,saved);
+});

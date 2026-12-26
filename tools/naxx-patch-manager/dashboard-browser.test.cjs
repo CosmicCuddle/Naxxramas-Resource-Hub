@@ -313,8 +313,23 @@ test('private ZIP review and import in browser is explicit and refuses duplicate
  await page.locator('#client-select').selectOption(record.id);
  assert.equal(await page.locator('#client-version').inputValue(),'synthetic-1');
  await page.locator('#close-client-files').click();
-
- assert.deepEqual(store.load(d.id).changes,d.changes);assert.equal(store.load(d.id).draftRevision,1);
+ await page.locator('#open-media').click();
+ await page.locator('#media-file').setInputFiles({name:'bad.png',mimeType:'image/png',buffer:Buffer.from('invalid image')});
+ await page.locator('#media-alt').fill('Synthetic screenshot');
+ await page.getByRole('button',{name:'Save private screenshot',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('PNG attachment size limit'));
+ assert.equal(store.load(d.id).draftRevision,1);
+ const png=require('./media-fixture.cjs').png();
+ await page.locator('#media-file').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+ await page.locator('#media-caption').fill('Synthetic caption');
+ await page.getByRole('button',{name:'Save private screenshot',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Private screenshot saved'));
+ assert.equal(store.load(d.id).media[0].data,png.toString('base64'));
+ await page.locator('#open-media').click();
+ assert.ok((await page.locator('#media-list').innerText()).includes('fixture.png'));
+ await page.locator('#close-media').click();
+ assert.equal(await page.locator('#media-list').innerHTML(),'');
+ assert.deepEqual(store.load(d.id).changes,d.changes);assert.equal(store.load(d.id).draftRevision,2);
  await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('duplicate version'));
  assert.equal(store.list().length,1);assert.deepEqual(unexpected,[]);
