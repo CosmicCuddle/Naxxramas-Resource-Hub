@@ -1,0 +1,125 @@
+name: Prepare corrected visual trial (isolated)
+on:
+  push:
+    branches: [prep/website-visual-trial-2026-12-26]
+    paths: ['.github/workflows/prepare-visual-trial.yml']
+permissions:
+  contents: read
+concurrency:
+  group: website-visual-trial-preparation
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/prep/website-visual-trial-2026-12-26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble exact approved candidate and rehearse both rollback trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=2328010dff00022a3764d6784a94cfcebbd27b77
+          ORIGINAL=c898f0f9a057f492608ad6d2d0b24cb2e8c6497b
+          DEV=5e1971275ee406ae75e362bfe17e032c7288fd6c
+          RELEASE=refs/heads/release/website-visual-trial-2026-12-26
+          PREVIOUS=refs/heads/rollback/website-visual-trial-previous-2026-12-26
+          RESTORE=refs/heads/rollback/website-visual-trial-original-2026-12-26
+          BACKUP=refs/heads/backup/website-before-revamp-2026-12-25
+          check_refs() {
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+            test "$(git ls-remote origin refs/heads/dev/website-revamp-2026-12-23 | cut -f1)" = "$DEV"
+            test "$(git ls-remote origin "$BACKUP" | cut -f1)" = "$ORIGINAL"
+            test "$(git ls-remote origin refs/tags/website-before-revamp-2026-12-25 | cut -f1)" = "$ORIGINAL"
+          }
+          test "$(git rev-parse HEAD^)" = "$DEV"
+          test "$(git diff --name-only "$DEV" HEAD)" = ".github/workflows/prepare-visual-trial.yml"
+          check_refs
+          for REF in "$RELEASE" "$PREVIOUS" "$RESTORE"; do
+            test -z "$(git ls-remote origin "$REF")"
+          done
+          test "$(git rev-parse "$BASE^{tree}")" = c2830d85e83fe53aec2c47325e743d9b4f15e47c
+          test "$(git rev-parse "$ORIGINAL^{tree}")" = e93b574d4e536a74fe5253a6686ae23191814e18
+          ROOT="$(mktemp -d)"
+          trap 'git worktree remove --force "$ROOT/release" >/dev/null 2>&1 || true; rm -rf "$ROOT"' EXIT
+          git worktree add --detach "$ROOT/release" "$BASE"
+          export RELEASE_WORKTREE="$ROOT/release"
+          node <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+          const {assemble}=require('./tools/website-revamp/assemble-preview.cjs');
+          // Exact manifest recorded by run 51926794806, archive job 160546513819.
+          const expected={
+           'apply/index.html':'28dcb52f9e28a8904beca71b724934684d71403b4b332bea43b98ff5ba5be386',
+           'assets/naxx-three-page-bootstrap.js':'0c0e01e30f73699229eba7dd1786c421c82a7ff22c7f8fd27beee3ed88bab099',
+           'change-notes/index.html':'cdd2478cbfa3bddbaef03d682d074e5669eb88c0d4f32535fd66436f6d26af8f',
+           'index.html':'c8e576da9638d0cf9388fe66f5a4250bffce6b57da61cec0ba138de574831135',
+           'new-players/index.html':'47684db5d7d0f5970df89eb9be2168098dd319d60c0f6780b8574839d385bbe4',
+           'patches/index.html':'722c3d12fc2a6b0ccb7ed5b107e3a3da3afe162dd128fc8b0070d983714c3152',
+           'rules/index.html':'a92972389e5ef09025591942e01defcd7515500053c63e7585c5020d10936c80',
+           'talents/index.html':'1477482d4bbb945ecd6f5cd1680e4265e2d38040efd999c3df7ee91a16465263',
+           'patch-notes/index.html':'e55151d48ca4c24ad8b81f28ab74f38ca322482d62e1a4ef78f49e34a0d298d9',
+           'patch-notes/presentation.js':'f6b5df095056ae56ceae74301b4f80b533ed37886512c28a2f5d8286e27c686b',
+           'patch-notes/preview.css':'f7d0cfdef8fc526eb0fad12128158e765b57fb0a8e43ac6e2599c200a42d62e3',
+           'patch-notes/preview.js':'723a3d4cb14ea550c505c5656245300b23022a044d705a67c803f9d71a3fc0f8'
+          };
+          const allowed=['patch-notes/presentation.js','patch-notes/preview.css','patch-notes/preview.js'];
+          const c=assemble(),root=process.env.RELEASE_WORKTREE;
+          const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
+          try{
+           assert.equal(c.manifest.pinnedCommit,'c898f0f9a057f492608ad6d2d0b24cb2e8c6497b');
+           assert.equal(c.manifest.canPublish,false);
+           assert.deepEqual(Object.fromEntries(c.manifest.changes.map(x=>[x.path,x.sha256])),expected);
+           for(const [p,sha] of Object.entries(expected)){
+            const bytes=fs.readFileSync(path.join(c.out,p)),dest=path.join(root,p);
+            assert.equal(digest(bytes),sha);
+            const prior=fs.readFileSync(dest);
+            if(allowed.includes(p)){assert.notEqual(digest(prior),sha);fs.writeFileSync(dest,bytes);}
+            else assert.equal(digest(prior),sha,p);
+           }
+           console.log('All twelve hashes verified; nine unchanged; three replacement assets only.');
+          }finally{fs.rmSync(c.parent,{recursive:true,force:true});}
+          NODE
+          cd "$ROOT/release"
+          git add -- patch-notes/presentation.js patch-notes/preview.css patch-notes/preview.js
+          printf '%s\n' patch-notes/presentation.js patch-notes/preview.css patch-notes/preview.js > "$ROOT/expected-paths"
+          git diff --cached --name-only | LC_ALL=C sort > "$ROOT/actual-paths"
+          diff -u "$ROOT/expected-paths" "$ROOT/actual-paths"
+          git -c user.name=CosmicCuddle -c user.email=CosmicCuddle@users.noreply.github.com commit -m "Prepare approved visual Patch Notes correction"
+          CANDIDATE="$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          P="$(git -c user.name=CosmicCuddle -c user.email=CosmicCuddle@users.noreply.github.com commit-tree "$BASE^{tree}" -p "$CANDIDATE" -m "Restore previous website trial")"
+          O="$(git -c user.name=CosmicCuddle -c user.email=CosmicCuddle@users.noreply.github.com commit-tree "$ORIGINAL^{tree}" -p "$CANDIDATE" -m "Restore original website before revamp")"
+          git update-ref refs/heads/qa-visual-candidate "$CANDIDATE"
+          git update-ref refs/heads/qa-visual-previous "$P"
+          git update-ref refs/heads/qa-visual-original "$O"
+          git bundle create "$ROOT/rollback.bundle" refs/heads/qa-visual-candidate refs/heads/qa-visual-previous refs/heads/qa-visual-original
+          git bundle verify "$ROOT/rollback.bundle"
+          git init -q "$ROOT/rehearsal"
+          git -C "$ROOT/rehearsal" fetch "$ROOT/rollback.bundle" 'refs/heads/qa-visual-*:refs/heads/qa-visual-*'
+          git -C "$ROOT/rehearsal" fsck --full
+          for TARGET in "$P" "$O"; do
+            git -C "$ROOT/rehearsal" checkout --detach "$CANDIDATE"
+            git -C "$ROOT/rehearsal" merge --ff-only "$TARGET"
+            test -z "$(git -C "$ROOT/rehearsal" status --porcelain)"
+            if [ "$TARGET" = "$P" ]; then EXPECTED_TREE="$(git rev-parse "$BASE^{tree}")"; else EXPECTED_TREE="$(git rev-parse "$ORIGINAL^{tree}")"; fi
+            test "$(git -C "$ROOT/rehearsal" rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          done
+          check_refs
+          for REF in "$RELEASE" "$PREVIOUS" "$RESTORE"; do
+            test -z "$(git ls-remote origin "$REF")"
+          done
+          git push --atomic origin "$CANDIDATE:$RELEASE" "$P:$PREVIOUS" "$O:$RESTORE"
+          test "$(git ls-remote origin "$RELEASE" | cut -f1)" = "$CANDIDATE"
+          test "$(git ls-remote origin "$PREVIOUS" | cut -f1)" = "$P"
+          test "$(git ls-remote origin "$RESTORE" | cut -f1)" = "$O"
+          check_refs
+          printf 'Prepared candidate: %s\nPrevious trial rollback: %s\nOriginal rollback: %s\nMain unchanged: %s\n' "$CANDIDATE" "$P" "$O" "$BASE"
+          echo "Preparation only; passing development acceptance and production approval remain mandatory."
