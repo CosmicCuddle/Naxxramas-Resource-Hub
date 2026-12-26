@@ -162,3 +162,27 @@ test('scratch API retains approved format and refuses unsupported format',async 
  assert.equal((await request(base+'/scratch',{generation:1,baseRevision:0,source:'fixture',format:'zip'})).res.status,400);
  assert.equal(store.getScratch(a.id).generation,1);
 });
+
+test('private preview uses native rendering without writes or executable imported text',async t=>{
+ const {request,login,store}=await fixture(t);
+ const {res:unauth}=await request('/api/draft/00000000-0000-4000-8000-000000000000/preview',{revision:0});
+ assert.equal(unauth.status,401);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id;
+ const {data:b}=await request(base+'/add',{revision:0,patch:{title:'<img src=x onerror=fixture>',description:'## Subheading\n- Bullet\n<script>fixture</script>'}});
+ const before=store.load(a.id);
+ const {res,data:p}=await request(base+'/preview',{revision:1});
+ assert.equal(res.status,200);assert.equal(p.canPublish,false);assert.equal(p.revision,1);
+ assert.ok(p.html.includes('unified-release-card'));assert.ok(p.html.includes('&lt;script&gt;fixture&lt;/script&gt;'));
+ assert.ok(!p.html.includes('<script>'));assert.ok(!p.html.includes('<img'));
+ assert.ok(p.html.includes('<h3>Subheading</h3>'));assert.ok(p.html.includes('• Bullet'));
+ assert.equal(p.readyForPreview,false);
+ assert.deepEqual(store.load(a.id),before);
+ assert.equal((await request(base+'/preview',{revision:0})).res.status,409);
+ const {data:h}=await request('/api/open-history',{releaseId:'historical-1.0.6.8.4',entryDate:'2026-10-09'});
+ const original=store.load(h.id);
+ const {res:hr,data:hp}=await request('/api/draft/'+h.id+'/preview',{revision:0});
+ assert.equal(hr.status,200);assert.ok(hp.html.includes('id="warlock-wrack"'));assert.ok(hp.html.includes('id="shaman-rockbiter"'));
+ assert.ok(hp.limitations.length);assert.deepEqual(store.load(h.id),original);
+ assert.equal(hp.historicalOrigin,undefined);
+});

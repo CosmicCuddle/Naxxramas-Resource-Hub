@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[];
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
@@ -92,7 +92,7 @@ function displayScratch(s){
 }
 function clearImport(){cancelScratch();el('import-file').value='';el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
- closeMetadata();
+ closeWebsitePreview();closeMetadata();
  cancelScratch();scratchOwner=null;scratchPaused=false;clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
  for(const id of ['changes','drafts','history','editor-title','editor-meta'])el(id).replaceChildren();
  for(const id of ['description','change-title','version','title','date','access-code'])el(id).value='';
@@ -110,7 +110,7 @@ async function api(url,body){
 function button(parent,label,fn){
  const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action(fn));parent.append(b);return b;
 }
-function checkDirty(){if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
+function checkDirty(){if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
 function checkSwitch(){checkDirty();if(el('import-source').value.trim())throw Error('Import or discard the pasted notes before switching drafts.');}
 function options(id,rows){
  const node=el(id);node.replaceChildren();
@@ -145,7 +145,7 @@ function choose(id){
  setDirty(false);
 }
 function show(d,id,mode='open'){
- closeMetadata();
+ closeWebsitePreview();closeMetadata();
  cancelScratch();clearScratchReview();
  if(!draft||draft.id!==d.id)clearImport();
  if(mode==='open'){cancelScratch();scratchOwner=null;scratchPaused=false;scratchState('Review any existing recovery copy before editing.');undoStack=[];redoStack=[];closeRevisions();}
@@ -168,7 +168,7 @@ function currentPatch(){
  return {title:el('change-title').value,description:el('description').value,primaryCategoryId:el('category').value,updateType:el('update-type').value,changeType:el('change-type').value};
 }
 async function runSave(automatic=false){
- if(busy||!selected||metadataOpen)return;
+ if(busy||!selected||metadataOpen||websitePreviewOpen)return;
  cancelSave();
  if(!dirty){if(!automatic)status('No unsaved changes.');return;}
  if(!el('edit-form').checkValidity()){
@@ -203,9 +203,55 @@ el('autosave').addEventListener('change',()=>{
 el('edit-form').addEventListener('submit',e=>{e.preventDefault();void runSave(false);});
 document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!el('editor').hidden&&!el('dashboard').hidden){
-  e.preventDefault();if(metadataOpen)el('metadata-form').requestSubmit();else void runSave(false);
+  e.preventDefault();if(websitePreviewOpen)return;if(metadataOpen)el('metadata-form').requestSubmit();else void runSave(false);
  }
 });
+function closeWebsitePreview(){
+ websitePreviewOpen=false;document.body.classList.remove('runeforged-steel-ui');
+ el('website-preview-panel').hidden=true;el('resourceGrid').replaceChildren();
+ el('preview-notices').replaceChildren();el('preview-identity').textContent='';
+ el('open-website-preview').hidden=false;el('open-metadata').hidden=false;el('editor-work').hidden=false;
+}
+function installPreview(html){
+ const template=document.createElement('template');template.innerHTML=html;
+ const tags=new Set(['SECTION','NAV','H2','H3','P','DIV','A','SPAN','STRONG','ARTICLE','BUTTON','DETAILS','SUMMARY']);
+ const attrs=new Set(['class','id','aria-label','href','type','data-patch-expand','open']);
+ const ids=new Set();
+ for(const n of template.content.querySelectorAll('*')){
+  if(!tags.has(n.tagName))throw Error('Unexpected preview element.');
+  for(const a of n.attributes)if(!attrs.has(a.name))throw Error('Unexpected preview attribute.');
+  if(n.hasAttribute('id')){
+   if(!/^[A-Za-z0-9_-]+$/.test(n.id)||ids.has(n.id)||document.getElementById(n.id))throw Error('Unexpected preview identifier.');
+   ids.add(n.id);
+  }
+  if(n.hasAttribute('href')&&(n.tagName!=='A'||!/^#[A-Za-z0-9_-]+$/.test(n.getAttribute('href'))))throw Error('Unexpected preview link.');
+  if(n.tagName==='BUTTON'&&(n.getAttribute('type')!=='button'||!['true','false'].includes(n.dataset.patchExpand)))throw Error('Unexpected preview button.');
+ }
+ for(const n of template.content.querySelectorAll('a[href]'))if(!ids.has(n.getAttribute('href').slice(1)))throw Error('Preview link target missing.');
+ el('resourceGrid').replaceChildren(template.content);
+}
+el('resourceGrid').addEventListener('click',e=>{
+ const anchor=e.target.closest('a[href]'),control=e.target.closest('[data-patch-expand]');
+ if(anchor){
+  e.preventDefault();const target=document.getElementById(anchor.getAttribute('href').slice(1));
+  if(target&&el('resourceGrid').contains(target)){const detail=target.querySelector('details');if(detail)detail.open=true;target.scrollIntoView({block:'start'});}
+ }
+ if(control)for(const detail of el('resourceGrid').querySelectorAll('.unified-change-details'))detail.open=control.dataset.patchExpand==='true';
+});
+el('open-website-preview').addEventListener('click',action(async()=>{
+ checkSwitch();cancelScratch();cancelSave();
+ const p=await api('/api/draft/'+draft.id+'/preview',{revision:draft.draftRevision});
+ if(p.id!==draft.id||p.revision!==draft.draftRevision||p.canPublish!==false)throw Error('Preview identity mismatch.');
+ installPreview(p.html);
+ el('preview-identity').textContent='Patch '+p.version+' — '+p.title+' · Saved revision '+p.revision;
+ el('preview-notices').replaceChildren();
+ const state=document.createElement('p');state.textContent=p.readyForPreview?'Draft validation passed. Publication unavailable.':'Draft incomplete — review validation before future publication.';el('preview-notices').append(state);
+ for(const warning of [...p.limitations,...p.errors]){const line=document.createElement('p');line.textContent=warning;el('preview-notices').append(line);}
+ websitePreviewOpen=true;document.body.classList.add('runeforged-steel-ui');
+ el('editor-work').hidden=true;el('open-metadata').hidden=true;el('open-website-preview').hidden=true;el('website-preview-panel').hidden=false;
+ status('Private saved-revision preview opened.');
+}));
+el('close-website-preview').addEventListener('click',action(async()=>{closeWebsitePreview();status('Returned to editing.');}));
 function closeMetadata(){
  metadataOpen=false;metadataDirty=false;
  el('metadata-panel').hidden=true;el('editor-work').hidden=false;el('open-metadata').hidden=false;
@@ -372,7 +418,7 @@ el('discard-scratch').addEventListener('click',action(async()=>{
 }));
 el('close-scratch').addEventListener('click',action(async()=>{clearScratchReview();}));
 el('logout').addEventListener('click',action(async()=>{
- checkSwitch();await api('/api/logout',{});lockView();status('Workspace locked. Restart the local manager for a new access code.');
+ if(websitePreviewOpen)closeWebsitePreview();checkSwitch();await api('/api/logout',{});lockView();status('Workspace locked. Restart the local manager for a new access code.');
 }));
 setInterval(async()=>{
  if(el('dashboard').hidden||busy)return;

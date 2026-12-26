@@ -12,7 +12,7 @@ function view(d){
  return {id:d.id,version:d.version,title:d.title,entryDate:d.entryDate,updateType:d.updateType,classifications:d.classifications,draftRevision:d.draftRevision,changes:d.changes,
   historical:d.historicalOrigin?{releaseId:d.historicalOrigin.releaseId,dates:d.historicalOrigin.dates}:null,review:m.reviewDraft(d)};
 }
-const staticFiles=new Map([['/',['dashboard.html','text/html; charset=utf-8']],['/dashboard.js',['dashboard.js','text/javascript; charset=utf-8']],['/dashboard.css',['dashboard.css','text/css; charset=utf-8']]]);
+const staticFiles=new Map([['/',['dashboard.html','text/html; charset=utf-8']],['/dashboard.js',['dashboard.js','text/javascript; charset=utf-8']],['/dashboard.css',['dashboard.css','text/css; charset=utf-8']],['/approved-preview.css',['../website-revamp/native-preview.css','text/css; charset=utf-8']]]);
 function strictObject(body,keys){
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!keys.includes(k)))throw Error('Unsupported request fields');
 }
@@ -84,10 +84,16 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     if(existing)return respond(res,200,view(store.load(existing.id)));
     return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
    }
-   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard))?$/.exec(req.url);
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard|preview))?$/.exec(req.url);
    if(match&&uuid.test(match[1])){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
+    if(req.method==='POST'&&op==='preview'){
+     const body=await authenticatedBody();strictObject(body,['revision']);
+     const current=store.load(id);
+     if(current.draftRevision!==body.revision)throw Error('Draft revision conflict');
+     return respond(res,200,require('./draft-preview.cjs').previewDraft(current));
+    }
     if(req.method==='GET'&&op==='scratch')return respond(res,200,{scratch:store.getScratch(id)});
     if(req.method==='POST'&&op==='scratch'){
      const body=await authenticatedBody();strictObject(body,['generation','baseRevision','changeId','patch','source','format']);

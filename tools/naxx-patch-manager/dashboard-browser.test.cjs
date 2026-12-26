@@ -78,6 +78,22 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  assert.equal(store.load(store.list()[0].id).changes.length,0);
  await page.locator('#accept-import').click();
  await page.waitForFunction(()=>document.querySelectorAll('#changes button').length===2);
+ const beforePreview=store.load(metadataDraft.id);
+ await page.locator('#open-website-preview').click();
+ await page.locator('#website-preview-panel').waitFor({state:'visible'});
+ assert.equal(await page.locator('#resourceGrid .unified-change-details').count(),2);
+ assert.equal(await page.locator('#resourceGrid script').count(),0);
+ assert.equal(await page.evaluate(()=>window.__fixtureExecuted),undefined);
+ await page.locator('#resourceGrid [data-patch-expand="false"]').click();
+ assert.equal(await page.locator('#resourceGrid .unified-change-details[open]').count(),0);
+ await page.locator('#resourceGrid .unified-heading-index a').first().click();
+ assert.equal(await page.locator('#resourceGrid .unified-change-details[open]').count(),1);
+ await page.locator('#resourceGrid [data-patch-expand="true"]').click();
+ assert.equal(await page.locator('#resourceGrid .unified-change-details[open]').count(),2);
+ assert.deepEqual(store.load(metadataDraft.id),beforePreview);
+ await page.locator('#close-website-preview').click();
+ assert.equal(await page.locator('#resourceGrid').innerHTML(),'');
+
  await page.locator('#changes button').first().click();
  await page.locator('#autosave').uncheck();
  await page.locator('#description').fill('Alpha\nBeta');
