@@ -113,3 +113,16 @@ test('unfinished recovery remains separate from valid revisions, survives restar
  assert.deepEqual(store.load(a.id),b);
  assert.deepEqual(openWorkspace(dest).getScratch(a.id),s);
 });
+
+test('recovery preserves selected structured format, including after backup',t=>{
+ const {parent,root,store}=fixture(t),a=store.create(draft());
+ const s=store.saveScratch(a.id,0,{baseRevision:0,source:'title,description\nA,B',format:'csv'});
+ assert.equal(s.format,'csv');
+ assert.deepEqual(openWorkspace(root).getScratch(a.id),s);
+ assert.throws(()=>store.saveScratch(a.id,1,{baseRevision:0,source:'fixture',format:'zip'}),/Invalid recovery format/);
+ const dest=path.join(parent,'format-backup');store.backupTo(dest);
+ assert.deepEqual(openWorkspace(dest).getScratch(a.id),s);
+ const next=store.saveScratch(a.id,1,{baseRevision:0,source:'[]',format:'json'});
+ assert.equal(next.format,'json');
+ assert.equal(store.load(a.id).draftRevision,0);
+});

@@ -6,10 +6,10 @@ const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
 function cancelScratch(){clearTimeout(scratchTimer);scratchTimer=null;}
 function scratchInput(){
- return {baseRevision:draft.draftRevision,changeId:dirty?selected?.id:null,patch:dirty?currentPatch():null,source:el('import-source').value};
+ return {baseRevision:draft.draftRevision,changeId:dirty?selected?.id:null,patch:dirty?currentPatch():null,source:el('import-source').value,format:el('import-format').value};
 }
 function sameScratch(s,input){
- return !!s&&!s.discarded&&s.baseRevision===input.baseRevision&&s.changeId===input.changeId&&JSON.stringify(s.patch)===JSON.stringify(input.patch)&&s.source===input.source;
+ return !!s&&!s.discarded&&s.baseRevision===input.baseRevision&&s.changeId===input.changeId&&JSON.stringify(s.patch)===JSON.stringify(input.patch)&&s.source===input.source&&(s.format??'plain-text-markdown')===input.format;
 }
 function scheduleScratch(){
  cancelScratch();
@@ -87,9 +87,10 @@ function displayScratch(s){
  el('scratch-summary').textContent='Recovery copy '+s.generation+' · based on revision '+s.baseRevision+(same?'':' · older revision; review and copy text manually.');
  el('scratch-fields').value=s.patch?JSON.stringify(s.patch,null,2):'';
  el('scratch-source').value=s.source;
+ el('scratch-summary').textContent+=' · '+(s.format??'plain-text-markdown');
  el('apply-scratch').disabled=!same;el('scratch-review').hidden=false;
 }
-function clearImport(){cancelScratch();el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
+function clearImport(){cancelScratch();el('import-file').value='';el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
  closeMetadata();
  cancelScratch();scratchOwner=null;scratchPaused=false;clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
@@ -252,6 +253,22 @@ for(const [id,offset] of [['up',-1],['down',1]])el(id).addEventListener('click',
  checkDirty();if(!selected)return;const changeId=selected.id;
  show(await api('/api/draft/'+draft.id+'/move',{revision:draft.draftRevision,changeId,offset}),changeId,'mutation');
 }));
+el('load-import-file').addEventListener('click',action(async()=>{
+ checkDirty();
+ if(el('import-source').value.length)throw Error('Review or discard existing pasted notes before loading a file.');
+ const file=el('import-file').files[0];
+ if(!file)throw Error('Choose a local file first.');
+ const extension=file.name.split('.').at(-1).toLowerCase(),formats={txt:'plain-text-markdown',md:'plain-text-markdown',markdown:'plain-text-markdown',json:'json',csv:'csv'};
+ if(!Object.hasOwn(formats,extension))throw Error('Unsupported file extension.');
+ if(file.size===0||file.size>2000000)throw Error('Choose a nonempty file up to 2 MB.');
+ let source;
+ try{source=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer());}
+ catch{throw Error('File must contain valid UTF-8 text.');}
+ if(!source.trim()||source.includes('\u0000'))throw Error('File must contain nonempty text without NUL characters.');
+ el('import-format').value=formats[extension];el('import-source').value=source;el('import-file').value='';
+ el('import-source').dispatchEvent(new Event('input',{bubbles:true}));
+ status('Local file loaded. Review before adding changes.');
+}));
 el('insert-template').addEventListener('click',action(async()=>{
  checkDirty();
  const t=templates.find(x=>x.id===el('template-select').value);
@@ -262,7 +279,7 @@ el('insert-template').addEventListener('click',action(async()=>{
  status('Template inserted privately. Replace bracketed prompts before reviewing.');
 }));
 el('import-source').addEventListener('input',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();scheduleScratch();});
-el('import-format').addEventListener('change',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();});
+el('import-format').addEventListener('change',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();scheduleScratch();});
 el('discard-import').addEventListener('click',action(async()=>{clearImport();status('Pasted notes discarded; saved draft unchanged.');}));
 el('preview-import').addEventListener('click',action(async()=>{
  checkDirty();
@@ -323,7 +340,7 @@ el('save-scratch').addEventListener('click',action(async()=>{
  if(prior&&!prior.discarded&&reviewedScratch?.generation!==prior.generation&&!(scratchOwner?.id===draft.id&&scratchOwner.generation===prior.generation)){
   displayScratch(prior);status('Review the existing recovery copy before saving a newer one. The old copy remains in storage.');return;
  }
- const input={generation:prior?.generation??0,baseRevision:draft.draftRevision,changeId:dirty?selected.id:null,patch:dirty?currentPatch():null,source:el('import-source').value};
+ const input={generation:prior?.generation??0,...scratchInput()};
  const {scratch}=sameScratch(prior,input)?{scratch:prior}:await api('/api/draft/'+draft.id+'/scratch',input);
  scratchOwner={id:draft.id,generation:scratch.generation};scratchPaused=false;cancelScratch();scratchState('Unfinished input protected locally.');
  displayScratch(scratch);status('Recovery copy saved privately. Your patch revision is unchanged.');
@@ -344,8 +361,8 @@ el('apply-scratch').addEventListener('click',action(async()=>{
   el('category').value=s.patch.primaryCategoryId;el('update-type').value=s.patch.updateType;el('change-type').value=s.patch.changeType;
   el('autosave').checked=false;setDirty(true);autoPaused=true;
  }
- clearImport();el('import-source').value=s.source;scratchOwner={id:draft.id,generation:s.generation};scratchPaused=false;clearScratchReview();scratchState('Recovered input retained locally.');
- status('Recovery returned to editor. Review and save or import when ready. Reselect the input format for structured text.');
+ clearImport();el('import-source').value=s.source;el('import-format').value=s.format??'plain-text-markdown';scratchOwner={id:draft.id,generation:s.generation};scratchPaused=false;clearScratchReview();scratchState('Recovered input retained locally.');
+ status('Recovery returned to editor. Review and save or import when ready.');
 }));
 el('discard-scratch').addEventListener('click',action(async()=>{
  const s=reviewedScratch;if(!s||s.id!==draft.id)throw Error('Review the recovery copy first.');

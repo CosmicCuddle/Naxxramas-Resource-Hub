@@ -152,3 +152,13 @@ test('structured import requires authenticated exact review, preserves supplied 
  assert.equal((await request(base+'/import-preview',{revision:1,source:'title,description\nA,"unclosed',format:'csv'})).res.status,400);
  assert.equal(store.load(a.id).draftRevision,1);
 });
+
+test('scratch API retains approved format and refuses unsupported format',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id;
+ const {res,data}=await request(base+'/scratch',{generation:0,baseRevision:0,source:'[]',format:'json'});
+ assert.equal(res.status,200);assert.equal(data.scratch.format,'json');
+ assert.equal((await request(base+'/scratch',{generation:1,baseRevision:0,source:'fixture',format:'zip'})).res.status,400);
+ assert.equal(store.getScratch(a.id).generation,1);
+});

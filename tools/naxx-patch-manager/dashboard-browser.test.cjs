@@ -50,8 +50,19 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#insert-template').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('existing pasted notes'));
  await page.locator('#discard-import').click();
- await page.locator('#import-format').selectOption('csv');
- await page.locator('#import-source').fill('title,description,primaryCategoryId,updateType,changeType\n"CSV fixture","A, B",general,server,Fixed');
+ await page.locator('#import-file').setInputFiles({name:'invalid.csv',mimeType:'text/csv',buffer:Buffer.from([0xff,0xfe,0x00])});
+ await page.locator('#load-import-file').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('valid UTF-8'));
+ assert.equal(await page.locator('#import-source').inputValue(),'');
+ await page.locator('#import-file').setInputFiles({name:'fixture.csv',mimeType:'text/csv',buffer:Buffer.from('title,description,primaryCategoryId,updateType,changeType\n"CSV fixture","A, B",general,server,Fixed')});
+ await page.locator('#load-import-file').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Local file loaded'));
+ assert.equal(await page.locator('#import-format').inputValue(),'csv');
+ assert.ok((await page.locator('#import-source').inputValue()).includes('CSV fixture'));
+ await page.locator('#import-file').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('[]')});
+ await page.locator('#load-import-file').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('existing pasted notes'));
+ assert.equal(await page.locator('#import-format').inputValue(),'csv');
  await page.locator('#preview-import').click();
  await page.locator('#import-review').waitFor({state:'visible'});
  assert.ok((await page.locator('#import-sections').innerText()).includes('general · server · Fixed'));
@@ -143,6 +154,7 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#drafts button').first().click();
  await page.waitForFunction(()=>document.querySelector('#change-title').value==='Edited fixture');
  await page.locator('#auto-recovery').check();
+ await page.locator('#import-format').selectOption('json');
  await page.locator('#import-source').fill('Unsaved synthetic paste');
  await page.waitForFunction(()=>document.querySelector('#scratch-state').textContent==='Unfinished input protected locally.');
  assert.equal(store.getScratch(id).source,'Unsaved synthetic paste');
@@ -170,6 +182,7 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#apply-scratch').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Recovery returned to editor'));
  assert.equal(await page.locator('#import-source').inputValue(),'Unsaved synthetic paste');
+ assert.equal(await page.locator('#import-format').inputValue(),'json');
  assert.deepEqual(store.load(id),saved);
  await page.locator('#logout').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Import or discard'));

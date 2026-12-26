@@ -114,6 +114,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
  function validateScratch(s){
   check(s&&uuid.test(s.id)&&Number.isSafeInteger(s.generation)&&s.generation>=1,'Invalid recovery identity');
   check(Number.isSafeInteger(s.baseRevision)&&s.baseRevision>=0,'Invalid recovery base');
+  check(s.format===undefined||['plain-text-markdown','json','csv'].includes(s.format),'Invalid recovery format');
   if(s.discarded===true){check(s.patch===null&&s.source===''&&s.changeId===null,'Invalid discarded recovery');return;}
   check(s.discarded===false&&typeof s.source==='string'&&s.source.length<=2000000,'Invalid pasted recovery text');
   if(s.patch===null){check(s.changeId===null,'Invalid recovery change');}
@@ -149,14 +150,14 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   }finally{if(fd!==undefined)fs.closeSync(fd);if(exists(temp))fs.unlinkSync(temp);}
   return readScratch(s.id,s.generation);
  }
- function saveScratch(id,expectedGeneration,{baseRevision,changeId=null,patch=null,source=''}){
+ function saveScratch(id,expectedGeneration,{baseRevision,changeId=null,patch=null,source='',format='plain-text-markdown'}){
   return locked(()=>{
    const d=load(id),prior=getScratch(id);
    check((prior?.generation??0)===expectedGeneration,'Recovery revision conflict');
    check(d.draftRevision===baseRevision,'Draft revision conflict');
    check(patch===null||d.changeIds.includes(changeId),'Recovery change not found');
    check(patch!==null||source.length>0,'No unfinished input to recover');
-   return appendScratch({id,generation:expectedGeneration+1,baseRevision,changeId,patch,source,discarded:false});
+   return appendScratch({id,generation:expectedGeneration+1,baseRevision,changeId,patch,source,format,discarded:false});
   });
  }
  function discardScratch(id,expectedGeneration){
