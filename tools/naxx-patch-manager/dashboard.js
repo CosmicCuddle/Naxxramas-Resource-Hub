@@ -210,7 +210,7 @@ function closeWebsitePreview(){
  websitePreviewOpen=false;document.body.classList.remove('runeforged-steel-ui');
  el('website-preview-panel').hidden=true;el('resourceGrid').replaceChildren();
  el('preview-notices').replaceChildren();el('preview-identity').textContent='';
- el('open-website-preview').hidden=false;el('open-metadata').hidden=false;el('editor-work').hidden=false;
+ el('open-website-preview').hidden=false;el('website-preview-scope').disabled=false;el('open-metadata').hidden=false;el('editor-work').hidden=false;
 }
 function installPreview(html){
  const template=document.createElement('template');template.innerHTML=html;
@@ -234,16 +234,17 @@ el('resourceGrid').addEventListener('click',e=>{
  const anchor=e.target.closest('a[href]'),control=e.target.closest('[data-patch-expand]');
  if(anchor){
   e.preventDefault();const target=document.getElementById(anchor.getAttribute('href').slice(1));
-  if(target&&el('resourceGrid').contains(target)){const detail=target.querySelector('details');if(detail)detail.open=true;target.scrollIntoView({block:'start'});}
+  if(target&&el('resourceGrid').contains(target)){for(let node=target;node&&node!==el('resourceGrid');node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;const detail=target.querySelector('details');if(detail)detail.open=true;target.scrollIntoView({block:'start'});}
  }
- if(control)for(const detail of el('resourceGrid').querySelectorAll('.unified-change-details'))detail.open=control.dataset.patchExpand==='true';
+ if(control){const card=control.closest('.unified-release-card');if(card)for(const detail of card.querySelectorAll('.unified-change-details'))detail.open=control.dataset.patchExpand==='true';}
 });
 el('open-website-preview').addEventListener('click',action(async()=>{
  checkSwitch();cancelScratch();cancelSave();
- const p=await api('/api/draft/'+draft.id+'/preview',{revision:draft.draftRevision});
+ const scope=el('website-preview-scope').value;
+ const p=await api('/api/draft/'+draft.id+'/preview',{revision:draft.draftRevision,scope});
  if(p.id!==draft.id||p.revision!==draft.draftRevision||p.canPublish!==false)throw Error('Preview identity mismatch.');
  installPreview(p.html);
- el('preview-identity').textContent='Patch '+p.version+' — '+p.title+' · Saved revision '+p.revision;
+ el('preview-identity').textContent='Patch '+p.version+' — '+p.title+' · Saved revision '+p.revision+(p.scope==='archive'?' · '+p.releaseCount+' release archive':' · Selected patch');
  el('preview-notices').replaceChildren();
  const state=document.createElement('p');state.textContent=p.readyForPreview?'Draft validation passed. Publication unavailable.':'Draft incomplete — review validation before future publication.';el('preview-notices').append(state);
  for(const warning of [...p.limitations,...p.errors]){const line=document.createElement('p');line.textContent=warning;el('preview-notices').append(line);}

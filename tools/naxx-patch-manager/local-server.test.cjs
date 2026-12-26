@@ -186,3 +186,47 @@ test('private preview uses native rendering without writes or executable importe
  assert.ok(hp.limitations.length);assert.deepEqual(store.load(h.id),original);
  assert.equal(hp.historicalOrigin,undefined);
 });
+
+test('archive preview preserves historical navigation and refuses unsafe offset overlays',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const h=require('./historical-adapter.cjs'),archive=h.loadArchive(),render=require('../website-revamp/native-render.cjs').render;
+ const {data:a}=await request('/api/open-history',{releaseId:'historical-1.0.6.8.4',entryDate:'2026-10-09'});
+ const base='/api/draft/'+a.id,original=store.load(a.id);
+ const {res,data:p}=await request(base+'/preview',{revision:0,scope:'archive'});
+ assert.equal(res.status,200);assert.equal(p.releaseCount,7);
+ assert.equal(p.html,render(archive.approved));
+ assert.ok(p.html.includes('Original historical text'));
+ assert.deepEqual(store.load(a.id),original);
+ const record=original.historicalOrigin.snapshot.approved.records.find(r=>r.reviewDestinations.length);
+ const repair=record.reviewDestinations[0];
+ const mapping=original.historicalOrigin.mappings.find(m=>m.publicTarget===repair.sectionId);
+ assert.ok(mapping,'Expected independently editable repaired section');
+ const edited=await request(base+'/edit',{revision:0,changeId:mapping.changeId,patch:{description:'Synthetic unsafe offset replacement'}});
+ assert.equal(edited.res.status,200);
+ const {data:q}=await request(base+'/preview',{revision:1,scope:'archive'});
+ assert.ok(q.limitations.some(x=>x.includes('offset review')));
+ assert.ok(q.html.includes('id="'+repair.id+'"'));
+ assert.ok(!q.html.includes('Synthetic unsafe offset replacement'));
+ const {data:single}=await request(base+'/preview',{revision:1,scope:'patch'});
+ assert.ok(single.html.includes('Synthetic unsafe offset replacement'));
+ const wrack=original.historicalOrigin.mappings.find(m=>m.publicTarget==='warlock-wrack');
+ assert.equal((await request(base+'/edit',{revision:1,changeId:wrack.changeId,patch:{description:'Synthetic consolidated description'}})).res.status,200);
+ const before=store.load(a.id);
+ const {data:overlay}=await request(base+'/preview',{revision:2,scope:'archive'});
+ assert.ok(overlay.html.includes('Synthetic consolidated description'));
+ assert.ok(overlay.html.includes('Original historical text'));
+ assert.deepEqual(store.load(a.id),before);
+ assert.equal((await request(base+'/preview',{revision:1,scope:'archive'})).res.status,409);
+ assert.equal((await request(base+'/preview',{revision:2,scope:'unknown'})).res.status,400);
+});
+test('new draft archive preview adds one release without mutating original archive',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id;
+ await request(base+'/add',{revision:0,patch:{title:'Synthetic new archive entry',description:'Fixture'}});
+ const before=store.load(a.id);
+ const {res,data:p}=await request(base+'/preview',{revision:1,scope:'archive'});
+ assert.equal(res.status,200);assert.equal(p.releaseCount,8);
+ assert.ok(p.html.includes('Synthetic new archive entry'));assert.ok(p.html.includes('id="historical-1.0.6.7"'));
+ assert.equal(p.canPublish,false);assert.deepEqual(store.load(a.id),before);
+});

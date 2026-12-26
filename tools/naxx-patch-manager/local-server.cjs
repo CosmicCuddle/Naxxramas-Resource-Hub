@@ -89,10 +89,12 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
     if(req.method==='POST'&&op==='preview'){
-     const body=await authenticatedBody();strictObject(body,['revision']);
+     const body=await authenticatedBody();strictObject(body,['revision','scope']);
+     if(body.scope!==undefined&&!['patch','archive'].includes(body.scope))throw Error('Unsupported preview scope');
      const current=store.load(id);
      if(current.draftRevision!==body.revision)throw Error('Draft revision conflict');
-     return respond(res,200,require('./draft-preview.cjs').previewDraft(current));
+     const preview=require('./draft-preview.cjs');
+     return respond(res,200,body.scope==='archive'?preview.previewArchive(current,archive):preview.previewDraft(current));
     }
     if(req.method==='GET'&&op==='scratch')return respond(res,200,{scratch:store.getScratch(id)});
     if(req.method==='POST'&&op==='scratch'){

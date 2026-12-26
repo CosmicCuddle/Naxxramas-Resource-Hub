@@ -93,6 +93,20 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  assert.deepEqual(store.load(metadataDraft.id),beforePreview);
  await page.locator('#close-website-preview').click();
  assert.equal(await page.locator('#resourceGrid').innerHTML(),'');
+ await page.locator('#website-preview-scope').selectOption('archive');
+ await page.locator('#open-website-preview').click();
+ await page.locator('#website-preview-panel').waitFor({state:'visible'});
+ assert.equal(await page.locator('#resourceGrid .unified-release-card').count(),8);
+ const first=page.locator('#resourceGrid .unified-release-card').first(),second=page.locator('#resourceGrid .unified-release-card').nth(1);
+ await first.locator('[data-patch-expand="false"]').click();
+ assert.equal(await first.locator('.unified-change-details[open]').count(),0);
+ assert.ok(await second.locator('.unified-change-details[open]').count()>0);
+ await first.locator('.unified-heading-index a').first().click();
+ assert.equal(await first.locator('.unified-change-details[open]').count(),1);
+ assert.deepEqual(store.load(metadataDraft.id),beforePreview);
+ await page.locator('#close-website-preview').click();
+ await page.locator('#website-preview-scope').selectOption('patch');
+
 
  await page.locator('#changes button').first().click();
  await page.locator('#autosave').uncheck();
