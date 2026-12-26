@@ -74,6 +74,23 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
    if(req.method==='GET'&&req.url==='/api/dashboard')return respond(res,200,{drafts:store.list(),historical:catalogue,categories:taxonomy.categories,updateTypes:taxonomy.updateTypes,changeTypes,releaseClassifications:m.releaseClassifications,templates:require('./templates.cjs')});
    if(req.method==='GET'&&req.url==='/api/session')return respond(res,200,{ok:true,remainingMs:Math.max(0,activeSession.expires-Date.now())});
    if(req.method==='POST'&&req.url==='/api/logout'){session=null;return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'});}
+   if(req.method==='POST'&&req.url==='/api/package-review'){
+    delete activeSession.packageReview;
+    if(req.headers['content-type']!=='application/zip')throw Error('ZIP required');
+    let length=0;const chunks=[];
+    for await(const chunk of req){length+=chunk.length;if(length>8*1024*1024)throw Error('Package too large');chunks.push(chunk);}
+    if(!stillAuthenticated())throw Error('Session expired or locked');
+    const prepared=require('./private-import.cjs').preparePackage(Buffer.concat(chunks),archive,store),reviewId=token();
+    activeSession.packageReview={reviewId,prepared};activeSession.expires=Date.now()+sessionMs;
+    return respond(res,200,{reviewId,sourceRevision:prepared.sourceRevision,archiveSha256:prepared.archiveSha256,draft:view(prepared.draft),canPublish:false});
+   }
+   if(req.method==='POST'&&req.url==='/api/package-accept'){
+    const body=await authenticatedBody();strictObject(body,['reviewId']);
+    const review=activeSession.packageReview;
+    if(!review||!equal(body.reviewId,review.reviewId))throw Error('Package review required');
+    delete activeSession.packageReview;
+    return respond(res,201,view(require('./private-import.cjs').acceptPackage(review.prepared,store)));
+   }
    if(req.method==='POST'&&req.url==='/api/create'){
     const body=await authenticatedBody();strictObject(body,['version','title','entryDate']);
     return respond(res,201,view(store.create(h.newDraftAgainstArchive(archive,body))));

@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
@@ -92,6 +92,7 @@ function displayScratch(s){
 }
 function clearImport(){cancelScratch();el('import-file').value='';el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
+ clearPackageReview();el('package-file').value='';
  closeWebsitePreview();closeMetadata();
  cancelScratch();scratchOwner=null;scratchPaused=false;clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
  for(const id of ['changes','drafts','history','editor-title','editor-meta'])el(id).replaceChildren();
@@ -111,11 +112,41 @@ function button(parent,label,fn){
  const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action(fn));parent.append(b);return b;
 }
 function checkDirty(){if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
+function clearPackageReview(){
+ packageReviewId=null;el('package-review').hidden=true;el('package-summary').textContent='';el('package-digest').textContent='';el('package-changes').replaceChildren();
+}
 function checkSwitch(){checkDirty();if(el('import-source').value.trim())throw Error('Import or discard the pasted notes before switching drafts.');}
 function options(id,rows){
  const node=el(id);node.replaceChildren();
  for(const [value,label] of rows){const o=document.createElement('option');o.value=value;o.textContent=label;node.append(o);}
 }
+el('package-file').addEventListener('change',clearPackageReview);
+el('cancel-package').addEventListener('click',action(async()=>{clearPackageReview();el('package-file').value='';status('Package review cancelled.');}));
+el('review-package').addEventListener('click',action(async()=>{
+ checkSwitch();clearPackageReview();
+ const file=el('package-file').files[0];
+ if(!file||!file.name.toLowerCase().endsWith('.zip')||file.size===0||file.size>8*1024*1024)throw Error('Choose a compatible ZIP up to 8 MiB.');
+ const res=await fetch('/api/package-review',{method:'POST',headers:{'Content-Type':'application/zip','X-NAXX-Local':'1'},body:file});
+ const p=await res.json();
+ if(!res.ok){if(res.status===401)lockView();throw Error(p.error||'Package review refused.');}
+ if(p.canPublish!==false||p.draft.draftRevision!==0)throw Error('Unexpected review state.');
+ packageReviewId=p.reviewId;
+ el('package-summary').textContent='Patch '+p.draft.version+' — '+p.draft.title+' · '+p.draft.entryDate+' · source revision '+p.sourceRevision+' · '+p.draft.changes.length+' changes';
+ el('package-digest').textContent='SHA256: '+p.archiveSha256;
+ const metaRelease=document.createElement('p');metaRelease.textContent=[p.draft.updateType,...p.draft.classifications].join(' · ');el('package-changes').append(metaRelease);
+ for(const c of p.draft.changes){
+  const detail=document.createElement('details'),heading=document.createElement('summary'),body=document.createElement('pre'),meta=document.createElement('p');
+  heading.textContent=c.title;body.textContent=c.description;meta.textContent=[c.primaryCategoryId,c.updateType,c.changeType].join(' · ');detail.append(heading,meta,body);el('package-changes').append(detail);
+ }
+ for(const error of p.draft.review.errors){const line=document.createElement('p');line.textContent=error;el('package-changes').append(line);}
+ el('package-review').hidden=false;status('Private package reviewed. No draft has been created.');
+}));
+el('accept-package').addEventListener('click',action(async()=>{
+ checkSwitch();if(!packageReviewId)throw Error('Review the package first.');
+ const reviewId=packageReviewId;clearPackageReview();
+ const d=await api('/api/package-accept',{reviewId});
+ el('package-file').value='';show(d);await dashboard();status('Private package imported as a new local draft.');
+}));
 async function dashboard(){
  const data=await api('/api/dashboard');
  templates=data.templates;options('template-select',templates.map(t=>[t.id,t.label]));

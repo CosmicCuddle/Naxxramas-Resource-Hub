@@ -250,3 +250,35 @@ test('private saved revision export requires authentication and exact revision',
  assert.deepEqual(p.draft,before);assert.deepEqual(store.load(a.id),before);
  assert.equal((await request('/api/publish',{})).res.status,404);
 });
+
+test('private package review is authenticated and never overwrites a local draft',async t=>{
+ const {app,request,login,store}=await fixture(t);
+ const m=require('./draft-model.cjs'),e=require('./private-export.cjs');
+ let source=m.createDraft({version:'99.0.0.0.1',title:'Synthetic transfer',entryDate:'2026-12-26'});
+ source=m.acceptTextImport(source,0,m.previewTextImport('# Fixture\nOriginal note'));
+ const p=e.exportSavedRevision(source);
+ async function review(cookie,bytes=p.zip){
+  const res=await fetch(app.origin+'/api/package-review',{method:'POST',headers:{Origin:app.origin,'Content-Type':'application/zip','X-NAXX-Local':'1',...(cookie?{Cookie:cookie}:{})},body:bytes});
+  return {res,data:await res.json()};
+ }
+ assert.equal((await review('')).res.status,401);
+ const loginResult=await login(),cookie=loginResult.headers.get('set-cookie').split(';')[0];
+ const bad=Buffer.from(p.zip);bad[42]^=1;
+ assert.equal((await review(cookie,bad)).res.status,400);
+ assert.equal((await request('/api/package-accept',{reviewId:'invalid'})).res.status,400);
+ const {res,data:a}=await review(cookie);
+ assert.equal(res.status,200);assert.equal(a.sourceRevision,1);assert.equal(a.archiveSha256,p.sha256);
+ assert.equal(store.list().length,0);assert.deepEqual(a.draft.changes,source.changes);
+ const {res:accepted,data:b}=await request('/api/package-accept',{reviewId:a.reviewId});
+ assert.equal(accepted.status,201);assert.equal(b.id,source.id);assert.equal(b.draftRevision,0);
+ const saved=store.load(b.id);
+ assert.deepEqual(saved,{...source,draftRevision:0,packageOrigins:[{sourceRevision:1,archiveSha256:p.sha256}]});
+ assert.equal((await request('/api/package-accept',{reviewId:a.reviewId})).res.status,400);
+ assert.equal((await review(cookie)).res.status,409);
+ assert.deepEqual(store.load(b.id),saved);
+ const next=m.createDraft({version:'99.0.0.0.2',title:'Synthetic conflict',entryDate:'2026-12-26'});
+ const {data:c}=await review(cookie,e.exportSavedRevision(next).zip);
+ store.create(m.createDraft({version:next.version,title:'Existing',entryDate:next.entryDate}));
+ assert.equal((await request('/api/package-accept',{reviewId:c.reviewId})).res.status,409);
+ assert.equal(store.list().length,2);
+});

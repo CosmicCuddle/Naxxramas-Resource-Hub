@@ -253,3 +253,32 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  assert.deepEqual(unexpected,[]);
  assert.deepEqual(store.load(id),saved);
 });
+
+test('private ZIP review and import in browser is explicit and refuses duplicates',async t=>{
+ const parent=fs.mkdtempSync(path.join(os.tmpdir(),'naxx-package-browser-'));
+ const archive=h.loadArchive(),store=openWorkspace(path.join(fs.realpathSync(parent),'private'),{reservedVersions:h.listHistorical(archive).map(v=>v.version)});
+ const app=await startLocalManager({store,archive});
+ let browser;t.after(async()=>{if(browser)await browser.close();await app.close();fs.rmSync(parent,{recursive:true,force:true});});
+ browser=await chromium.launch({headless:true});
+ const page=await browser.newPage({viewport:{width:1280,height:900}});
+ const unexpected=[];await page.route('**/*',route=>{if(new URL(route.request().url()).origin!==app.origin){unexpected.push('external');return route.abort();}return route.continue();});
+ await page.goto(app.origin);
+ await page.locator('#access-code').fill(app.accessCode);await page.getByRole('button',{name:'Unlock',exact:true}).click();
+ await page.locator('#history button').first().waitFor();
+ const m=require('./draft-model.cjs');let d=m.createDraft({version:'99.0.0.0.1',title:'Synthetic ZIP fixture',entryDate:'2026-12-26'});
+ d=m.addChange(d,0,{title:'Fixture change',description:'<script>window.__zipExecuted=true</script>'});
+ const zip=require('./private-export.cjs').exportSavedRevision(d);
+ const file={name:'fixture.zip',mimeType:'application/zip',buffer:zip.zip};
+ await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();
+ await page.locator('#package-review').waitFor({state:'visible'});
+ assert.equal(store.list().length,0);assert.equal(await page.evaluate(()=>window.__zipExecuted),undefined);
+ assert.ok((await page.locator('#package-digest').innerText()).includes(zip.sha256));
+ await page.locator('#cancel-package').click();assert.equal(await page.locator('#package-review').isVisible(),false);
+ await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();
+ await page.locator('#package-review').waitFor({state:'visible'});await page.locator('#accept-package').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent==='Private package imported as a new local draft.');
+ assert.deepEqual(store.load(d.id).changes,d.changes);assert.equal(store.load(d.id).draftRevision,0);
+ await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('duplicate version'));
+ assert.equal(store.list().length,1);assert.deepEqual(unexpected,[]);
+});

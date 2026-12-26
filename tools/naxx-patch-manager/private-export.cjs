@@ -7,7 +7,7 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const limit=4*1024*1024,totalLimit=8*1024*1024;
 const json=x=>Buffer.from(JSON.stringify(x,null,2)+'\n','utf8');
-const keys=['schemaVersion','id','version','title','entryDate','status','updateType','classifications','changeIds','imports','publicationRevision','draftRevision','visibility','canPublish','historicalOrigin'];
+const keys=['schemaVersion','id','version','title','entryDate','status','updateType','classifications','changeIds','imports','publicationRevision','draftRevision','visibility','canPublish','historicalOrigin','packageOrigins'];
 const changeKeys=['id','releaseId','title','description','primaryCategoryId','updateType','changeType'];
 function validateExportDraft(d){
  m.validateDraft(d);

@@ -202,6 +202,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    check(next.draftRevision===expectedRevision+1,'Next revision must advance exactly once');
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(next[k]===current[k],'Immutable draft field: '+k);
    check(require('node:util').isDeepStrictEqual(next.historicalOrigin,current.historicalOrigin),'Immutable historical origin');
+   check(require('node:util').isDeepStrictEqual(next.packageOrigins,current.packageOrigins),'Immutable package provenance');
    return append(next);
   });
  }
@@ -222,6 +223,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    const prior=readRevision(id,sourceRevision);
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(prior[k]===current[k],'Snapshot identity mismatch');
    check(require('node:util').isDeepStrictEqual(prior.historicalOrigin,current.historicalOrigin),'Snapshot historical origin mismatch');
+   check(require('node:util').isDeepStrictEqual(prior.packageOrigins,current.packageOrigins),'Snapshot package provenance mismatch');
    prior.draftRevision=expectedRevision+1;
    return append(prior);
   });

@@ -68,6 +68,16 @@ function validateDraft(d){
   assert(typeof c.description==='string'&&c.description.length<=1000000,'Invalid description');
   assert(categories.has(c.primaryCategoryId)&&updates.has(c.updateType)&&actions.has(c.changeType),'Invalid change classification');
  }
+ if(own(d,'packageOrigins')){
+  assert(Array.isArray(d.packageOrigins)&&d.packageOrigins.length>=1&&d.packageOrigins.length<=32,'Invalid package provenance');
+  const seen=new Set();
+  for(const p of d.packageOrigins){
+   assert(p&&Object.keys(p).length===2&&own(p,'archiveSha256')&&own(p,'sourceRevision'),'Invalid package provenance fields');
+   assert(typeof p.archiveSha256==='string'&&/^[a-f0-9]{64}$/.test(p.archiveSha256)&&!seen.has(p.archiveSha256),'Invalid or duplicate package digest');
+   assert(Number.isSafeInteger(p.sourceRevision)&&p.sourceRevision>=0,'Invalid package source revision');
+   seen.add(p.archiveSha256);
+  }
+ }
  if(own(d,'historicalOrigin')){
   const o=d.historicalOrigin;
   assert(o&&o.releaseId==='historical-'+d.version&&o.version===d.version,'Historical release identity mismatch');
