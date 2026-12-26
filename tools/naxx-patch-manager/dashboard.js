@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function cancelSave(){clearTimeout(saveTimer);saveTimer=null;}
@@ -36,9 +36,23 @@ function closeRevisions(){
 function rememberMutation(previous){
  undoStack.push(previous);redoStack=[];closeRevisions();updateRevisionButtons();
 }
+function clearScratchReview(){
+ reviewedScratch=null;el('scratch-review').hidden=true;el('scratch-summary').textContent='';
+ el('scratch-fields').value='';el('scratch-source').value='';
+}
+function displayScratch(s){
+ clearScratchReview();
+ if(!s||s.discarded){status('No active recovery copy for this draft.');return;}
+ reviewedScratch=s;
+ const same=s.baseRevision===draft.draftRevision&&(!s.patch||draft.changes.some(c=>c.id===s.changeId));
+ el('scratch-summary').textContent='Recovery copy '+s.generation+' · based on revision '+s.baseRevision+(same?'':' · older revision; review and copy text manually.');
+ el('scratch-fields').value=s.patch?JSON.stringify(s.patch,null,2):'';
+ el('scratch-source').value=s.source;
+ el('apply-scratch').disabled=!same;el('scratch-review').hidden=false;
+}
 function clearImport(){importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
- cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
+ clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
  for(const id of ['changes','drafts','history','editor-title','editor-meta'])el(id).replaceChildren();
  for(const id of ['description','change-title','version','title','date','access-code'])el(id).value='';
  el('login').hidden=false;
@@ -83,6 +97,7 @@ function choose(id){
  setDirty(false);
 }
 function show(d,id,mode='open'){
+ clearScratchReview();
  if(!draft||draft.id!==d.id)clearImport();
  if(mode==='open'){undoStack=[];redoStack=[];closeRevisions();}
  else if(mode==='mutation')rememberMutation(draft.draftRevision);
@@ -116,7 +131,7 @@ async function runSave(automatic=false){
  busy=true;saveState('Saving locally…');
  try{
   const next=await api('/api/draft/'+draft.id+'/edit',{revision:draft.draftRevision,changeId:id,patch});
-  rememberMutation(draft.draftRevision);draft=next;selected=next.changes.find(c=>c.id===id);
+  clearScratchReview();rememberMutation(draft.draftRevision);draft=next;selected=next.changes.find(c=>c.id===id);
   // Do not replace focused inputs. Further typing during an in-flight save
   // must survive the response and be committed as another revision.
   el('editor-meta').textContent='Saved revision '+next.draftRevision+' · '+(next.historical?'Historical dates: '+next.historical.dates.join(' / '):next.entryDate)+' · Private draft';
@@ -202,6 +217,42 @@ el('restore-revision').addEventListener('click',action(async()=>{
  await restoreSaved(reviewedRevision.source,'review');
 }));
 el('close-revisions').addEventListener('click',action(async()=>{closeRevisions();}));
+el('save-scratch').addEventListener('click',action(async()=>{
+ if(!draft)return;
+ if(!dirty&&!el('import-source').value.length)throw Error('No unfinished input to save.');
+ const {scratch:prior}=await api('/api/draft/'+draft.id+'/scratch');
+ if(prior&&!prior.discarded&&reviewedScratch?.generation!==prior.generation){
+  displayScratch(prior);status('Review the existing recovery copy before saving a newer one. The old copy remains in storage.');return;
+ }
+ const input={generation:prior?.generation??0,baseRevision:draft.draftRevision,changeId:dirty?selected.id:null,patch:dirty?currentPatch():null,source:el('import-source').value};
+ const {scratch}=await api('/api/draft/'+draft.id+'/scratch',input);
+ displayScratch(scratch);status('Recovery copy saved privately. Your patch revision is unchanged.');
+}));
+el('review-scratch').addEventListener('click',action(async()=>{
+ const {scratch}=await api('/api/draft/'+draft.id+'/scratch');displayScratch(scratch);
+ if(scratch&&!scratch.discarded)status('Recovery copy reviewed. Nothing has been imported or saved to the patch.');
+}));
+el('apply-scratch').addEventListener('click',action(async()=>{
+ checkSwitch();const s=reviewedScratch;
+ if(!s||s.id!==draft.id||s.baseRevision!==draft.draftRevision)throw Error('Recovery copy belongs to an earlier revision.');
+ const fresh=await api('/api/draft/'+draft.id+'/scratch');
+ if(!fresh.scratch||fresh.scratch.discarded||fresh.scratch.generation!==s.generation)throw Error('Recovery copy changed; review again.');
+ if(s.patch){
+  if(!draft.changes.some(c=>c.id===s.changeId))throw Error('Recovery change not found.');
+  choose(s.changeId);
+  el('change-title').value=s.patch.title;el('description').value=s.patch.description;
+  el('category').value=s.patch.primaryCategoryId;el('update-type').value=s.patch.updateType;el('change-type').value=s.patch.changeType;
+  el('autosave').checked=false;setDirty(true);autoPaused=true;
+ }
+ clearImport();el('import-source').value=s.source;clearScratchReview();
+ status('Recovery returned to editor. Review and save or import when ready.');
+}));
+el('discard-scratch').addEventListener('click',action(async()=>{
+ const s=reviewedScratch;if(!s||s.id!==draft.id)throw Error('Review the recovery copy first.');
+ await api('/api/draft/'+draft.id+'/scratch-discard',{generation:s.generation});
+ clearScratchReview();status('Recovery copy archived; saved patch unchanged.');
+}));
+el('close-scratch').addEventListener('click',action(async()=>{clearScratchReview();}));
 el('logout').addEventListener('click',action(async()=>{
  checkSwitch();await api('/api/logout',{});lockView();status('Workspace locked. Restart the local manager for a new access code.');
 }));
