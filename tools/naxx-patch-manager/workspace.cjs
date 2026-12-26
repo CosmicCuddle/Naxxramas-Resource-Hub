@@ -151,6 +151,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    check(Number.isSafeInteger(sourceRevision)&&sourceRevision>=0&&sourceRevision<expectedRevision,'Select an earlier revision');
    const prior=readRevision(id,sourceRevision);
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(prior[k]===current[k],'Snapshot identity mismatch');
+   check(require('node:util').isDeepStrictEqual(prior.historicalOrigin,current.historicalOrigin),'Snapshot historical origin mismatch');
    prior.draftRevision=expectedRevision+1;
    return append(prior);
   });

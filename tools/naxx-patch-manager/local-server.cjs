@@ -84,10 +84,22 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     if(existing)return respond(res,200,view(store.load(existing.id)));
     return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
    }
-   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept))?$/.exec(req.url);
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot))?$/.exec(req.url);
    if(match&&uuid.test(match[1])){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
+    if(req.method==='GET'&&op==='history')return respond(res,200,{currentRevision:d.draftRevision,revisions:store.history(id)});
+    if(req.method==='POST'&&op==='snapshot'){
+     const body=await authenticatedBody();strictObject(body,['revision']);
+     // Review only: no draft mutation and no raw historical snapshot disclosure.
+     return respond(res,200,view(store.readRevision(id,body.revision)));
+    }
+    if(req.method==='POST'&&op==='restore'){
+     const body=await authenticatedBody();strictObject(body,['revision','sourceRevision']);
+     const restored=store.restore(id,body.revision,body.sourceRevision);
+     delete activeSession.importReview;
+     return respond(res,200,view(restored));
+    }
     if(req.method==='POST'&&op){
      const body=await authenticatedBody();
      if(op==='import-preview'){

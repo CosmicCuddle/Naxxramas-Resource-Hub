@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function cancelSave(){clearTimeout(saveTimer);saveTimer=null;}
@@ -23,9 +23,22 @@ function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=tru
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
  controls.forEach(x=>x.disabled=true);
  try{await fn();}catch(err){status(err.message);}finally{controls.forEach((x,i)=>x.disabled=states[i]);busy=false;}};}
+function updateRevisionButtons(){
+ el('undo').disabled=!undoStack.length;el('redo').disabled=!redoStack.length;
+}
+function clearRevisionReview(){
+ reviewedRevision=null;el('revision-preview').hidden=true;
+ el('revision-summary').textContent='';el('revision-content').replaceChildren();
+}
+function closeRevisions(){
+ clearRevisionReview();el('revision-select').replaceChildren();el('revision-panel').hidden=true;
+}
+function rememberMutation(previous){
+ undoStack.push(previous);redoStack=[];closeRevisions();updateRevisionButtons();
+}
 function clearImport(){importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
- cancelSave();autoPaused=false;draft=null;selected=null;setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
+ cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
  for(const id of ['changes','drafts','history','editor-title','editor-meta'])el(id).replaceChildren();
  for(const id of ['description','change-title','version','title','date','access-code'])el(id).value='';
  el('login').hidden=false;
@@ -69,13 +82,16 @@ function choose(id){
  if(selected){el('change-title').value=selected.title;el('description').value=selected.description;el('category').value=selected.primaryCategoryId;el('update-type').value=selected.updateType;el('change-type').value=selected.changeType;}
  setDirty(false);
 }
-function show(d,id){
+function show(d,id,mode='open'){
  if(!draft||draft.id!==d.id)clearImport();
+ if(mode==='open'){undoStack=[];redoStack=[];closeRevisions();}
+ else if(mode==='mutation')rememberMutation(draft.draftRevision);
+ updateRevisionButtons();
  draft=d;el('editor').hidden=false;el('editor-title').textContent='Patch '+d.version+' — '+d.title;
  el('editor-meta').textContent='Saved revision '+d.draftRevision+' · '+(d.historical?'Historical dates: '+d.historical.dates.join(' / '):d.entryDate)+' · Private draft';
  el('changes').replaceChildren();
  for(const c of d.changes){const item=button(el('changes'),c.title,async()=>{checkDirty();choose(c.id);});item.dataset.changeId=c.id;}
- choose(id||d.changes[0]?.id);status('Draft opened locally.');
+ choose(d.changes.some(c=>c.id===id)?id:d.changes[0]?.id);status('Draft opened locally.');
 }
 el('login-form').addEventListener('submit',action(async()=>{
  const code=el('access-code').value;el('access-code').value='';
@@ -100,7 +116,7 @@ async function runSave(automatic=false){
  busy=true;saveState('Saving locally…');
  try{
   const next=await api('/api/draft/'+draft.id+'/edit',{revision:draft.draftRevision,changeId:id,patch});
-  draft=next;selected=next.changes.find(c=>c.id===id);
+  rememberMutation(draft.draftRevision);draft=next;selected=next.changes.find(c=>c.id===id);
   // Do not replace focused inputs. Further typing during an in-flight save
   // must survive the response and be committed as another revision.
   el('editor-meta').textContent='Saved revision '+next.draftRevision+' · '+(next.historical?'Historical dates: '+next.historical.dates.join(' / '):next.entryDate)+' · Private draft';
@@ -127,11 +143,11 @@ document.addEventListener('keydown',e=>{
  }
 });
 el('add').addEventListener('click',action(async()=>{
- checkDirty();const d=await api('/api/draft/'+draft.id+'/add',{revision:draft.draftRevision,patch:{title:'New change',description:''}});show(d,d.changes.at(-1).id);
+ checkDirty();const d=await api('/api/draft/'+draft.id+'/add',{revision:draft.draftRevision,patch:{title:'New change',description:''}});show(d,d.changes.at(-1).id,'mutation');
 }));
 for(const [id,offset] of [['up',-1],['down',1]])el(id).addEventListener('click',action(async()=>{
  checkDirty();if(!selected)return;const changeId=selected.id;
- show(await api('/api/draft/'+draft.id+'/move',{revision:draft.draftRevision,changeId,offset}),changeId);
+ show(await api('/api/draft/'+draft.id+'/move',{revision:draft.draftRevision,changeId,offset}),changeId,'mutation');
 }));
 el('import-source').addEventListener('input',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();});
 el('discard-import').addEventListener('click',action(async()=>{clearImport();status('Pasted notes discarded; saved draft unchanged.');}));
@@ -145,8 +161,47 @@ el('preview-import').addEventListener('click',action(async()=>{
 el('accept-import').addEventListener('click',action(async()=>{
  checkDirty();if(!importReview)throw Error('Review the import first.');
  const next=await api('/api/draft/'+draft.id+'/import-accept',{revision:draft.draftRevision,reviewId:importReview});
- clearImport();show(next,next.changes.at(-1)?.id);status('Reviewed changes saved privately.');
+ clearImport();show(next,next.changes.at(-1)?.id,'mutation');status('Reviewed changes saved privately.');
 }));
+async function restoreSaved(sourceRevision,mode){
+ checkSwitch();
+ const before=draft.draftRevision,id=selected?.id;
+ const next=await api('/api/draft/'+draft.id+'/restore',{revision:before,sourceRevision});
+ if(mode==='undo'){undoStack.pop();redoStack.push(before);}
+ else if(mode==='redo'){redoStack.pop();undoStack.push(before);}
+ else{undoStack.push(before);redoStack=[];}
+ closeRevisions();show(next,id,'restore');
+ status(mode==='undo'?'Saved change undone.':mode==='redo'?'Saved change redone.':'Reviewed revision restored as a new save.');
+}
+el('undo').addEventListener('click',action(async()=>{if(undoStack.length)await restoreSaved(undoStack.at(-1),'undo');}));
+el('redo').addEventListener('click',action(async()=>{if(redoStack.length)await restoreSaved(redoStack.at(-1),'redo');}));
+el('show-revisions').addEventListener('click',action(async()=>{
+ checkSwitch();clearRevisionReview();
+ const data=await api('/api/draft/'+draft.id+'/history');
+ if(data.currentRevision!==draft.draftRevision)throw Error('Draft changed elsewhere. Reopen before reviewing revisions.');
+ options('revision-select',data.revisions.filter(r=>r.revision<draft.draftRevision).reverse().map(r=>[String(r.revision),'Revision '+r.revision+(r.valid?'':' — damaged')]));
+ el('review-revision').disabled=!el('revision-select').options.length;
+ el('revision-panel').hidden=false;status('Saved revision history opened.');
+}));
+el('revision-select').addEventListener('change',clearRevisionReview);
+el('review-revision').addEventListener('click',action(async()=>{
+ checkSwitch();clearRevisionReview();
+ if(!el('revision-select').value)throw Error('Choose an earlier revision.');
+ const revision=Number(el('revision-select').value),saved=await api('/api/draft/'+draft.id+'/snapshot',{revision});
+ if(saved.id!==draft.id||saved.draftRevision!==revision)throw Error('Snapshot identity mismatch');
+ el('revision-summary').textContent='Revision '+revision+' · '+saved.title+' · '+saved.changes.length+' changes';
+ for(const c of saved.changes){
+  const detail=document.createElement('details'),heading=document.createElement('summary'),body=document.createElement('pre');
+  heading.textContent=c.title;body.textContent=c.description;detail.append(heading,body);el('revision-content').append(detail);
+ }
+ reviewedRevision={id:draft.id,current:draft.draftRevision,source:revision};
+ el('revision-preview').hidden=false;status('Read-only revision preview ready.');
+}));
+el('restore-revision').addEventListener('click',action(async()=>{
+ if(!reviewedRevision||reviewedRevision.id!==draft.id||reviewedRevision.current!==draft.draftRevision)throw Error('Review the revision again before restoring.');
+ await restoreSaved(reviewedRevision.source,'review');
+}));
+el('close-revisions').addEventListener('click',action(async()=>{closeRevisions();}));
 el('logout').addEventListener('click',action(async()=>{
  checkSwitch();await api('/api/logout',{});lockView();status('Workspace locked. Restart the local manager for a new access code.');
 }));

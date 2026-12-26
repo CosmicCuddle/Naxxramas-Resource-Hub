@@ -2,3 +2,5 @@
 #import-sections{max-height:360px;overflow:auto}#import-sections article{border:1px solid #40372d;padding:10px;margin:8px 0}#import-sections pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 
 .inline-check{display:flex;align-items:center;gap:8px;margin:8px 0}.inline-check input{width:20px;min-height:20px;accent-color:#d7b36a}#save-state,.hint{font-size:13px;color:#bcb4a5}#session-warning{border:1px solid #806437;padding:10px;color:#f0d49b}
+
+#revision-panel{border:1px solid #40372d;background:#11100e;padding:12px;margin:12px 0}#revision-content{max-height:360px;overflow:auto}#revision-content details{border-bottom:1px solid #40372d;padding:8px}#revision-content pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}button:disabled{opacity:.45;cursor:not-allowed}

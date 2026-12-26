@@ -88,3 +88,24 @@ test('session status reports time remaining without extending idle expiry',async
  const b=(await request('/api/session')).data.remainingMs;
  assert.ok(a>0&&a<=3000);assert.ok(b<a);
 });
+
+test('revision history, read-only review and restore append without losing newer work',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id;
+ const {data:b}=await request(base+'/add',{revision:0,patch:{title:'Original',description:'One'}});
+ const {data:c}=await request(base+'/edit',{revision:1,changeId:b.changes[0].id,patch:{title:'Edited'}});
+ const history=(await request(base+'/history')).data;
+ assert.deepEqual(history,{currentRevision:2,revisions:[0,1,2].map(revision=>({revision,valid:true}))});
+ const snapshot=(await request(base+'/snapshot',{revision:1})).data;
+ assert.equal(snapshot.changes[0].title,'Original');assert.equal(store.load(a.id).draftRevision,2);
+ assert.equal((await request(base+'/restore',{revision:1,sourceRevision:0})).res.status,409);
+ const {res,data:d}=await request(base+'/restore',{revision:2,sourceRevision:1});
+ assert.equal(res.status,200);assert.equal(d.draftRevision,3);assert.equal(d.changes[0].title,'Original');
+ const {data:e}=await request(base+'/restore',{revision:3,sourceRevision:2});
+ assert.equal(e.draftRevision,4);assert.deepEqual(e.changes,c.changes);
+ assert.equal(store.readRevision(a.id,2).changes[0].title,'Edited');
+ assert.equal(store.history(a.id).length,5);
+ assert.equal((await request(base+'/restore',{revision:4,sourceRevision:4})).res.status,400);
+ assert.equal(store.load(a.id).canPublish,false);
+});
