@@ -162,4 +162,4 @@ function reviewDraft(d){
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};
 }
-module.exports={createDraft,validateDraft,editRelease,addChange,editChange,moveChange,previewTextImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
+module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,moveChange,previewTextImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};

@@ -6,3 +6,5 @@
 #revision-panel{border:1px solid #40372d;background:#11100e;padding:12px;margin:12px 0}#revision-content{max-height:360px;overflow:auto}#revision-content details{border-bottom:1px solid #40372d;padding:8px}#revision-content pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}button:disabled{opacity:.45;cursor:not-allowed}
 
 #scratch-panel{border:1px solid #40372d;background:#11100e;padding:12px;margin:12px 0}#scratch-review textarea{white-space:pre-wrap;overflow-wrap:anywhere}#scratch-summary{color:#eacb8a}
+
+#metadata-panel{border:1px solid #40372d;padding:12px;margin:12px 0;background:#11100e}#metadata-panel fieldset{border:1px solid #554936;margin:12px 0;padding:8px}#release-classifications{display:flex;flex-wrap:wrap;gap:4px 20px}.format-toolbar{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}.format-toolbar button{margin:0;min-height:42px}

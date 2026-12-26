@@ -124,3 +124,18 @@ test('authenticated unfinished recovery is private, revision-bound and separate 
  await request('/api/logout',{});
  assert.equal((await request(base+'/scratch')).res.status,401);
 });
+
+test('patch-level metadata is revision checked and cannot alter original version or date',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/open-history',{releaseId:'historical-1.0.6.8.4',entryDate:'2026-10-09'});
+ const original=store.load(a.id),base='/api/draft/'+a.id;
+ const {res,data:b}=await request(base+'/release',{revision:0,patch:{title:'Synthetic metadata title',updateType:'server-client',classifications:['Gameplay','Maintenance']}});
+ assert.equal(res.status,200);assert.equal(b.draftRevision,1);assert.equal(b.title,'Synthetic metadata title');
+ assert.deepEqual(b.classifications,['Gameplay','Maintenance']);assert.equal(b.version,a.version);assert.equal(b.entryDate,a.entryDate);
+ assert.deepEqual(store.load(a.id).historicalOrigin,original.historicalOrigin);
+ assert.equal((await request(base+'/release',{revision:0,patch:{title:'Stale'}})).res.status,409);
+ for(const patch of [{version:'1.0.7.0.0'},{entryDate:'2026-12-26'},{classifications:['Invented']},{canPublish:true}]){
+  assert.equal((await request(base+'/release',{revision:1,patch})).res.status,400);
+ }
+ assert.equal(store.load(a.id).draftRevision,1);
+});

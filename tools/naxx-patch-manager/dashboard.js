@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
@@ -57,7 +57,7 @@ function scheduleSave(){
   void runSave(true);
  },1200);
 }
-window.addEventListener('beforeunload',e=>{if(dirty||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=true;
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
  controls.forEach(x=>x.disabled=true);
@@ -91,6 +91,7 @@ function displayScratch(s){
 }
 function clearImport(){cancelScratch();importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
+ closeMetadata();
  cancelScratch();scratchOwner=null;scratchPaused=false;clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
  for(const id of ['changes','drafts','history','editor-title','editor-meta'])el(id).replaceChildren();
  for(const id of ['description','change-title','version','title','date','access-code'])el(id).value='';
@@ -100,7 +101,7 @@ async function api(url,body){
  const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify(body)};
  const res=await fetch(url,options),data=await res.json();
  if(!res.ok){if(res.status===401&&url!=='/api/login'){
- const hadUnsaved=dirty||!!el('import-source').value.trim();
+ const hadUnsaved=dirty||metadataDirty||!!el('import-source').value.trim();
  lockView();throw Error(hadUnsaved?'Session expired. Saved revisions retained; unsaved input was not saved. Restart local manager.':'Session expired. Saved drafts retained. Restart local manager.');
  }throw Error(data.error||'Request failed');}
  return data;
@@ -108,7 +109,7 @@ async function api(url,body){
 function button(parent,label,fn){
  const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action(fn));parent.append(b);return b;
 }
-function checkDirty(){if(dirty)throw Error('Save the selected change before switching.');}
+function checkDirty(){if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
 function checkSwitch(){checkDirty();if(el('import-source').value.trim())throw Error('Import or discard the pasted notes before switching drafts.');}
 function options(id,rows){
  const node=el(id);node.replaceChildren();
@@ -116,6 +117,12 @@ function options(id,rows){
 }
 async function dashboard(){
  const data=await api('/api/dashboard');
+ options('release-update',data.updateTypes);
+ const classifications=el('release-classifications');classifications.replaceChildren();
+ for(const value of data.releaseClassifications){
+  const label=document.createElement('label'),input=document.createElement('input');
+  label.className='inline-check';input.type='checkbox';input.value=value;label.append(input,document.createTextNode(' '+value));classifications.append(label);
+ }
  options('category',data.categories);options('update-type',data.updateTypes);options('change-type',data.changeTypes.map(v=>[v,v==='unknown'?'Unclassified':v]));
  if(selected){el('category').value=selected.primaryCategoryId;el('update-type').value=selected.updateType;el('change-type').value=selected.changeType;}
  el('drafts').replaceChildren();el('history').replaceChildren();
@@ -136,6 +143,7 @@ function choose(id){
  setDirty(false);
 }
 function show(d,id,mode='open'){
+ closeMetadata();
  cancelScratch();clearScratchReview();
  if(!draft||draft.id!==d.id)clearImport();
  if(mode==='open'){cancelScratch();scratchOwner=null;scratchPaused=false;scratchState('Review any existing recovery copy before editing.');undoStack=[];redoStack=[];closeRevisions();}
@@ -158,7 +166,7 @@ function currentPatch(){
  return {title:el('change-title').value,description:el('description').value,primaryCategoryId:el('category').value,updateType:el('update-type').value,changeType:el('change-type').value};
 }
 async function runSave(automatic=false){
- if(busy||!selected)return;
+ if(busy||!selected||metadataOpen)return;
  cancelSave();
  if(!dirty){if(!automatic)status('No unsaved changes.');return;}
  if(!el('edit-form').checkValidity()){
@@ -193,9 +201,49 @@ el('autosave').addEventListener('change',()=>{
 el('edit-form').addEventListener('submit',e=>{e.preventDefault();void runSave(false);});
 document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!el('editor').hidden&&!el('dashboard').hidden){
-  e.preventDefault();void runSave(false);
+  e.preventDefault();if(metadataOpen)el('metadata-form').requestSubmit();else void runSave(false);
  }
 });
+function closeMetadata(){
+ metadataOpen=false;metadataDirty=false;
+ el('metadata-panel').hidden=true;el('editor-work').hidden=false;el('open-metadata').hidden=false;
+ el('release-title').value='';el('release-update').value='';el('metadata-identity').textContent='';
+ for(const c of el('release-classifications').querySelectorAll('input'))c.checked=false;
+}
+el('open-metadata').addEventListener('click',action(async()=>{
+ checkSwitch();cancelScratch();cancelSave();
+ metadataOpen=true;metadataDirty=false;
+ el('metadata-identity').textContent='Patch '+draft.version+' · '+(draft.historical?draft.historical.dates.join(' / '):draft.entryDate);
+ el('release-title').value=draft.title;el('release-update').value=draft.updateType;
+ for(const c of el('release-classifications').querySelectorAll('input'))c.checked=draft.classifications.includes(c.value);
+ el('editor-work').hidden=true;el('metadata-panel').hidden=false;el('open-metadata').hidden=true;
+}));
+el('metadata-form').addEventListener('input',()=>{metadataDirty=true;});
+el('metadata-form').addEventListener('submit',action(async()=>{
+ if(!metadataOpen)return;
+ const patch={title:el('release-title').value,updateType:el('release-update').value,classifications:[...el('release-classifications').querySelectorAll('input:checked')].map(c=>c.value)};
+ const id=selected?.id,next=await api('/api/draft/'+draft.id+'/release',{revision:draft.draftRevision,patch});
+ show(next,id,'mutation');await dashboard();status('Patch details saved privately.');
+}));
+el('cancel-metadata').addEventListener('click',action(async()=>{closeMetadata();status('Unsaved patch details discarded.');}));
+function formatDescription(kind){
+ if(busy||!selected||metadataOpen)return;
+ const field=el('description'),value=field.value,start=field.selectionStart,end=field.selectionEnd;
+ const prefix={heading:'# ',subheading:'## ',bullet:'- ',plain:''}[kind];
+ if(prefix===undefined)return;
+ const from=start===0?0:value.lastIndexOf('\n',start-1)+1;
+ const last=end>start&&value[end-1]==='\n'?end-1:end;
+ const next=value.indexOf('\n',last),to=next===-1?value.length:next;
+ const lines=value.slice(from,to).split('\n'),strip=line=>line.replace(/^(?:## |# |- )/,'');
+ const result=lines.map(line=>line===''&&lines.length>1?'':prefix+strip(line)).join('\n');
+ if(result===value.slice(from,to)){field.focus();return;}
+ field.focus();field.setRangeText(result,from,to,'select');
+ field.dispatchEvent(new Event('input',{bubbles:true}));
+}
+for(const control of document.querySelectorAll('[data-format]')){
+ control.addEventListener('mousedown',e=>e.preventDefault());
+ control.addEventListener('click',()=>formatDescription(control.dataset.format));
+}
 el('add').addEventListener('click',action(async()=>{
  checkDirty();const d=await api('/api/draft/'+draft.id+'/add',{revision:draft.draftRevision,patch:{title:'New change',description:''}});show(d,d.changes.at(-1).id,'mutation');
 }));

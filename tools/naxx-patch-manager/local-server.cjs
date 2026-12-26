@@ -71,7 +71,7 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
   // Additional non-simple header for every authenticated mutation.
   if(req.method==='POST'&&req.headers['x-naxx-local']!=='1')return respond(res,403,{error:'Local request header required'});
   try{
-   if(req.method==='GET'&&req.url==='/api/dashboard')return respond(res,200,{drafts:store.list(),historical:catalogue,categories:taxonomy.categories,updateTypes:taxonomy.updateTypes,changeTypes});
+   if(req.method==='GET'&&req.url==='/api/dashboard')return respond(res,200,{drafts:store.list(),historical:catalogue,categories:taxonomy.categories,updateTypes:taxonomy.updateTypes,changeTypes,releaseClassifications:m.releaseClassifications});
    if(req.method==='GET'&&req.url==='/api/session')return respond(res,200,{ok:true,remainingMs:Math.max(0,activeSession.expires-Date.now())});
    if(req.method==='POST'&&req.url==='/api/logout'){session=null;return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'});}
    if(req.method==='POST'&&req.url==='/api/create'){
