@@ -28,3 +28,13 @@ jobs:
         run: git diff --exit-code 5e1971275ee406ae75e362bfe17e032c7288fd6c HEAD -- index.html site-content.html patches change-notes patch-notes new-players rules apply assets talents
       - name: Run synthetic draft model tests
         run: node --test tools/naxx-patch-manager/draft-model.test.cjs tools/naxx-patch-manager/workspace.test.cjs tools/naxx-patch-manager/historical-adapter.test.cjs tools/naxx-patch-manager/local-server.test.cjs
+      - name: Install isolated browser test driver
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/naxx-manager-browser" playwright@1.55.0 --no-audit --no-fund
+          "$RUNNER_TEMP/naxx-manager-browser/node_modules/.bin/playwright" install chromium
+      - name: Exercise actual local dashboard in Chromium
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-manager-browser/node_modules/playwright
+        run: node --test tools/naxx-patch-manager/dashboard-browser.test.cjs

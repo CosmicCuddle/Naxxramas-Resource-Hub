@@ -3,7 +3,7 @@ const el=id=>document.getElementById(id);
 let draft=null,selected=null,busy=false,dirty=false,importReview=null;
 const status=s=>{el('status').textContent=s;};
 const setDirty=value=>{dirty=value;};
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=true;
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
  controls.forEach(x=>x.disabled=true);
@@ -25,6 +25,7 @@ function button(parent,label,fn){
  const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action(fn));parent.append(b);return b;
 }
 function checkDirty(){if(dirty)throw Error('Save the selected change before switching.');}
+function checkSwitch(){checkDirty();if(el('import-source').value.trim())throw Error('Import or discard the pasted notes before switching drafts.');}
 function options(id,rows){
  const node=el(id);node.replaceChildren();
  for(const [value,label] of rows){const o=document.createElement('option');o.value=value;o.textContent=label;node.append(o);}
@@ -34,12 +35,12 @@ async function dashboard(){
  options('category',data.categories);options('update-type',data.updateTypes);options('change-type',data.changeTypes.map(v=>[v,v==='unknown'?'Unclassified':v]));
  if(selected){el('category').value=selected.primaryCategoryId;el('update-type').value=selected.updateType;el('change-type').value=selected.changeType;}
  el('drafts').replaceChildren();el('history').replaceChildren();
- for(const d of data.drafts)button(el('drafts'),d.version+' — '+d.title,async()=>{checkDirty();show(await api('/api/draft/'+d.id));});
+ for(const d of data.drafts)button(el('drafts'),d.version+' — '+d.title,async()=>{checkSwitch();show(await api('/api/draft/'+d.id));});
  for(const h of data.historical){
   const row=document.createElement('div'),label=document.createElement('label'),select=document.createElement('select');
   label.textContent='Patch '+h.version+' — source date';select.setAttribute('aria-label',label.textContent);
   for(const date of h.dates){const o=document.createElement('option');o.value=date;o.textContent=date;select.append(o);}
-  row.append(label,select);button(row,'Open '+h.version,async()=>{checkDirty();show(await api('/api/open-history',{releaseId:h.releaseId,entryDate:select.value}));await dashboard();});
+  row.append(label,select);button(row,'Open '+h.version,async()=>{checkSwitch();show(await api('/api/open-history',{releaseId:h.releaseId,entryDate:select.value}));await dashboard();});
   el('history').append(row);
  }
 }
@@ -62,7 +63,7 @@ el('login-form').addEventListener('submit',action(async()=>{
  await api('/api/login',{code});el('login').hidden=true;el('dashboard').hidden=false;await dashboard();status('Local workspace unlocked.');
 }));
 el('create-form').addEventListener('submit',action(async()=>{
- checkDirty();show(await api('/api/create',{version:el('version').value,title:el('title').value,entryDate:el('date').value}));await dashboard();
+ checkSwitch();show(await api('/api/create',{version:el('version').value,title:el('title').value,entryDate:el('date').value}));await dashboard();
 }));
 el('edit-form').addEventListener('input',()=>setDirty(true));
 el('edit-form').addEventListener('submit',action(async()=>{
@@ -77,6 +78,7 @@ for(const [id,offset] of [['up',-1],['down',1]])el(id).addEventListener('click',
  show(await api('/api/draft/'+draft.id+'/move',{revision:draft.draftRevision,changeId,offset}),changeId);
 }));
 el('import-source').addEventListener('input',()=>{importReview=null;el('import-review').hidden=true;el('import-sections').replaceChildren();});
+el('discard-import').addEventListener('click',action(async()=>{clearImport();status('Pasted notes discarded; saved draft unchanged.');}));
 el('preview-import').addEventListener('click',action(async()=>{
  checkDirty();
  const result=await api('/api/draft/'+draft.id+'/import-preview',{revision:draft.draftRevision,source:el('import-source').value});
@@ -90,6 +92,6 @@ el('accept-import').addEventListener('click',action(async()=>{
  clearImport();show(next,next.changes.at(-1)?.id);status('Reviewed changes saved privately.');
 }));
 el('logout').addEventListener('click',action(async()=>{
- checkDirty();await api('/api/logout',{});lockView();status('Workspace locked. Restart the local manager for a new access code.');
+ checkSwitch();await api('/api/logout',{});lockView();status('Workspace locked. Restart the local manager for a new access code.');
 }));
 setInterval(async()=>{if(el('dashboard').hidden||busy)return;try{await api('/api/session');}catch(e){status(e.message);}},15000);
