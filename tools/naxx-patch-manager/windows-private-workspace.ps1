@@ -9,9 +9,9 @@ function Get-ReviewWorkspacePath {
     if ($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ne 'NTFS') { throw 'Review workspace requires a fixed local NTFS drive.' }
     $item = Get-Item -LiteralPath $local -Force -ErrorAction Stop
     while ($null -ne $item) {
-        if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Redirected workspace path refused.' }
+        if (-not ($item.Attributes -band [IO.FileAttributes]::Directory) -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Redirected workspace path refused.' }
         if (Test-Path -LiteralPath (Join-Path $item.FullName '.git')) { throw 'Workspace must be outside Git.' }
-        $item = $item.Parent
+        $item = ([IO.DirectoryInfo]$item).Parent
     }
     return (Join-Path $local $Name)
 }
@@ -26,7 +26,7 @@ function Assert-PrivateReviewTree {
         $current = $pending.Pop()
         $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in workspace refused.' }
-        if ($current -eq $Root -and -not $item.PSIsContainer) { throw 'Workspace must be a directory.' }
+        if ($current -eq $Root -and -not ($item.Attributes -band [IO.FileAttributes]::Directory)) { throw 'Workspace must be a directory.' }
         $acl = Get-Acl -LiteralPath $current -ErrorAction Stop
         if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) { throw 'Workspace owner does not match the current user.' }
         if ($current -eq $Root -and -not $acl.AreAccessRulesProtected) { throw 'Workspace root must have protected access rules.' }
@@ -37,7 +37,7 @@ function Assert-PrivateReviewTree {
             if ($sid -eq $owner.Value -and (($rule.FileSystemRights -band $full) -eq $full) -and -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { $userFull = $true }
         }
         if (-not $userFull) { throw 'Workspace user full control not verified.' }
-        if ($item.PSIsContainer) {
+        if ($item.Attributes -band [IO.FileAttributes]::Directory) {
             foreach ($child in (Get-ChildItem -LiteralPath $current -Force -ErrorAction Stop)) {
                 if ($child.Name -eq '.git') { throw 'Git data in workspace refused.' }
                 $pending.Push($child.FullName)

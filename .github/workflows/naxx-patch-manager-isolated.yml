@@ -37,7 +37,16 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         env:
           NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-manager-browser/node_modules/playwright
+          NAXX_SYNTHETIC_SCREENSHOTS: ${{ runner.temp }}/naxx-synthetic-screenshots
         run: node --test tools/naxx-patch-manager/dashboard-browser.test.cjs
+      - name: Retain successful synthetic dashboard screenshots
+        if: matrix.os == 'ubuntu-24.04' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: naxx-patch-manager-synthetic-review
+          path: ${{ runner.temp }}/naxx-synthetic-screenshots/*.png
+          retention-days: 3
+          if-no-files-found: error
       - name: Verify Windows private review launcher and ACL refusal
         if: matrix.os == 'windows-latest'
         shell: powershell

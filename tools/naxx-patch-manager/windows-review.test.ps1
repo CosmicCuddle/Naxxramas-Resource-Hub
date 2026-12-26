@@ -11,6 +11,10 @@ try {
     & node (Join-Path $PSScriptRoot 'launch-review.cjs') '--check-only' $root
     if ($LASTEXITCODE -ne 0) { throw 'Review launcher preflight failed.' }
 
+    & node (Join-Path $PSScriptRoot 'windows-launcher-lifecycle.cjs') $root
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic review lifecycle failed.' }
+    Assert-PrivateReviewTree -Root $root
+
     # Exercise a file created with inherited permissions inside this new fixture.
     $fixture = Join-Path $root 'synthetic.txt'
     [IO.File]::WriteAllText($fixture,'Synthetic ACL fixture')

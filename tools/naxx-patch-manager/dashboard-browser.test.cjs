@@ -10,6 +10,12 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  t.after(async()=>{if(browser)await browser.close();await app.close();fs.rmSync(parent,{recursive:true,force:true});});
  browser=await chromium.launch({headless:true});
  const page=await browser.newPage({viewport:{width:1366,height:900}});
+ const screenshots=process.env.NAXX_SYNTHETIC_SCREENSHOTS;
+ async function capture(name,locator){
+  if(!screenshots)return;
+  fs.mkdirSync(screenshots,{recursive:true});
+  await locator.screenshot({path:path.join(screenshots,name+'.png'),animations:'disabled'});
+ }
  const unexpected=[];await page.route('**/*',route=>{
   if(new URL(route.request().url()).origin!==app.origin){unexpected.push('external request');return route.abort();}
   return route.continue();
@@ -91,6 +97,7 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#resourceGrid [data-patch-expand="true"]').click();
  assert.equal(await page.locator('#resourceGrid .unified-change-details[open]').count(),2);
  assert.deepEqual(store.load(metadataDraft.id),beforePreview);
+ await capture('02-private-patch-preview',page.locator('#website-preview-panel'));
  await page.locator('#close-website-preview').click();
  assert.equal(await page.locator('#resourceGrid').innerHTML(),'');
  await page.locator('#website-preview-scope').selectOption('archive');
@@ -137,6 +144,7 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  assert.equal(saved.changes[0].updateType,'server');
  assert.equal(saved.changes[0].changeType,'Fixed');
  assert.equal(saved.canPublish,false);
+ await capture('01-editing-dashboard',page.locator('#editor'));
  await page.locator('#description').fill('Keyboard save fixture');
  await page.keyboard.press('Control+s');
  await page.waitForFunction(()=>document.querySelector('#save-state').textContent==='Saved locally');
