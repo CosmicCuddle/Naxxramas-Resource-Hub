@@ -10,7 +10,7 @@ async function fixture(t,options={}){
  let cookie='';
  async function request(url,body,headers={}){
   const res=await fetch(app.origin+url,{method:body===undefined?'GET':'POST',headers:{...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{Origin:app.origin,'Content-Type':'application/json','X-NAXX-Local':'1'}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const data=await res.json();return {res,data};
+  const data=res.headers.get('content-type')==='application/zip'?Buffer.from(await res.arrayBuffer()):await res.json();return {res,data};
  }
  async function login(){const {res}=await request('/api/login',{code:app.accessCode});assert.equal(res.status,200);cookie=res.headers.get('set-cookie').split(';')[0];return res;}
  return {app,store,request,login};
@@ -229,4 +229,24 @@ test('new draft archive preview adds one release without mutating original archi
  assert.equal(res.status,200);assert.equal(p.releaseCount,8);
  assert.ok(p.html.includes('Synthetic new archive entry'));assert.ok(p.html.includes('id="historical-1.0.6.7"'));
  assert.equal(p.canPublish,false);assert.deepEqual(store.load(a.id),before);
+});
+
+test('private saved revision export requires authentication and exact revision',async t=>{
+ const {request,login,store}=await fixture(t);
+ assert.equal((await request('/api/draft/00000000-0000-4000-8000-000000000000/export',{revision:0})).res.status,401);
+ await login();
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Synthetic export fixture',entryDate:'2026-12-26'});
+ const base='/api/draft/'+a.id;
+ await request(base+'/add',{revision:0,patch:{title:'Private fixture',description:'Example'}});
+ const before=store.load(a.id);
+ assert.equal((await request(base+'/export',{revision:0})).res.status,409);
+ assert.equal((await request(base+'/export',{revision:1,public:true})).res.status,400);
+ assert.equal((await request(base+'/export',{revision:1},{Origin:'https://example.invalid'})).res.status,403);
+ const {res,data}=await request(base+'/export',{revision:1});
+ assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');
+ assert.equal(res.headers.get('content-disposition'),'attachment; filename="NAXX-private-99.0.0.0.1-r1.zip"');
+ const p=require('./private-export.cjs').inspectSavedRevision(data);
+ assert.equal(p.archiveSha256,res.headers.get('x-naxx-package-sha256'));
+ assert.deepEqual(p.draft,before);assert.deepEqual(store.load(a.id),before);
+ assert.equal((await request('/api/publish',{})).res.status,404);
 });

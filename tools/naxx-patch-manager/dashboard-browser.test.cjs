@@ -85,6 +85,16 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#accept-import').click();
  await page.waitForFunction(()=>document.querySelectorAll('#changes button').length===2);
  const beforePreview=store.load(metadataDraft.id);
+ const downloadPromise=page.waitForEvent('download');
+ await page.locator('#export-private').click();
+ const download=await downloadPromise;
+ assert.equal(download.suggestedFilename(),'NAXX-private-'+beforePreview.version+'-r'+beforePreview.draftRevision+'.zip');
+ const savedPackage=path.join(parent,'synthetic-private-review.zip');
+ await download.saveAs(savedPackage);
+ const exported=require('./private-export.cjs').inspectSavedRevision(fs.readFileSync(savedPackage));
+ assert.deepEqual(exported.draft,beforePreview);
+ assert.deepEqual(store.load(metadataDraft.id),beforePreview);
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Private package download requested'));
  await page.locator('#open-website-preview').click();
  await page.locator('#website-preview-panel').waitFor({state:'visible'});
  assert.equal(await page.locator('#resourceGrid .unified-change-details').count(),2);

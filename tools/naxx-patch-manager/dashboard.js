@@ -244,6 +244,25 @@ el('resourceGrid').addEventListener('click',e=>{
  }
  if(control){const card=control.closest('.unified-release-card');if(card)for(const detail of card.querySelectorAll('.unified-change-details'))detail.open=control.dataset.patchExpand==='true';}
 });
+el('export-private').addEventListener('click',action(async()=>{
+ checkSwitch();cancelScratch();cancelSave();
+ const res=await fetch('/api/draft/'+draft.id+'/export',{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify({revision:draft.draftRevision})});
+ if(!res.ok){
+  if(res.status===401){lockView();throw Error('Session expired. Restart local manager.');}
+  const error=await res.json();throw Error(error.error||'Private export refused.');
+ }
+ const name='NAXX-private-'+draft.version+'-r'+draft.draftRevision+'.zip';
+ if(res.headers.get('content-type')!=='application/zip'||res.headers.get('content-disposition')!=='attachment; filename="'+name+'"')throw Error('Unexpected private package response.');
+ const digest=res.headers.get('x-naxx-package-sha256');
+ const bytes=await res.arrayBuffer();
+ if(bytes.byteLength>8*1024*1024||!digest||!/^[a-f0-9]{64}$/.test(digest))throw Error('Invalid private package size or digest.');
+ const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+ if(hash!==digest)throw Error('Private package integrity failed.');
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'})),a=document.createElement('a');
+ try{a.href=url;a.download=name;document.body.append(a);a.click();}
+ finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ status('Private package download requested. Keep it local; publication remains disabled.');
+}));
 el('open-website-preview').addEventListener('click',action(async()=>{
  checkSwitch();cancelScratch();cancelSave();
  const scope=el('website-preview-scope').value;

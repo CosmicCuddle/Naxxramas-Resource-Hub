@@ -1,0 +1,76 @@
+'use strict';
+// Private saved-revision export. No disk writes, publication, or approval.
+const assert=require('node:assert/strict'),{createHash}=require('node:crypto');
+const {validatePrivatePackage,crc32,names}=require('./private-package.cjs');
+const m=require('./draft-model.cjs');
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const limit=4*1024*1024,totalLimit=8*1024*1024;
+const json=x=>Buffer.from(JSON.stringify(x,null,2)+'\n','utf8');
+const keys=['schemaVersion','id','version','title','entryDate','status','updateType','classifications','changeIds','imports','publicationRevision','draftRevision','visibility','canPublish','historicalOrigin'];
+const changeKeys=['id','releaseId','title','description','primaryCategoryId','updateType','changeType'];
+function validateExportDraft(d){
+ m.validateDraft(d);
+ assert.ok(Object.keys(d).every(k=>keys.includes(k)||k==='changes'),'Unexpected private draft field');
+ assert.ok(uuid.test(d.id)&&d.publicationRevision===0,'Unsupported private release identity');
+ assert.ok(d.changes.every(c=>uuid.test(c.id)&&Object.keys(c).length===changeKeys.length&&changeKeys.every(k=>Object.hasOwn(c,k))),'Unexpected change record');
+ const seen=new Set(),sources=new Set();
+ for(const i of d.imports){
+  assert.ok(i&&Object.keys(i).length===5&&['id','source','sourceSha256','format','changeIds'].every(k=>Object.hasOwn(i,k)),'Unexpected import evidence');
+  assert.ok(uuid.test(i.id)&&!seen.has(i.id)&&!sources.has(i.sourceSha256),'Duplicate import evidence');
+  const p=m.previewImport(i.source,i.format);
+  assert.equal(p.sourceSha256,i.sourceSha256,'Original import source integrity failed');
+  assert.ok(Array.isArray(i.changeIds)&&i.changeIds.length===p.sections.length&&new Set(i.changeIds).size===i.changeIds.length&&i.changeIds.every(c=>d.changeIds.includes(c)),'Import evidence change mapping failed');
+  seen.add(i.id);sources.add(i.sourceSha256);
+ }
+ return true;
+}
+function reviewReport(d){
+ return {schemaVersion:1,draftId:d.id,draftRevision:d.draftRevision,...m.reviewDraft(d),packageScope:'saved-revision-only',unsupported:['client-files','contributions','media'],canImport:false,canPublish:false};
+}
+function zipStored(files){
+ assert.equal(files.size,names.length,'Incomplete package');
+ let total=0,offset=0;const locals=[],centrals=[];
+ for(const name of names){
+  const data=files.get(name),n=Buffer.from(name);
+  assert.ok(Buffer.isBuffer(data)&&data.length<=limit,'Package entry exceeds size limit');
+  total+=data.length;assert.ok(total<=totalLimit,'Package exceeds expanded size limit');
+  const crc=crc32(data),l=Buffer.alloc(30),c=Buffer.alloc(46);
+  l.writeUInt32LE(0x04034b50);l.writeUInt16LE(20,4);l.writeUInt16LE(0x800,6);
+  l.writeUInt16LE(33,12); // 1980-01-01, deterministic DOS timestamp
+  l.writeUInt32LE(crc,14);l.writeUInt32LE(data.length,18);l.writeUInt32LE(data.length,22);l.writeUInt16LE(n.length,26);
+  c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt16LE(0x800,8);c.writeUInt16LE(33,14);
+  c.writeUInt32LE(crc,16);c.writeUInt32LE(data.length,20);c.writeUInt32LE(data.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);
+  locals.push(l,n,data);centrals.push(c,n);offset+=l.length+n.length+data.length;
+ }
+ const directory=Buffer.concat(centrals),e=Buffer.alloc(22);
+ e.writeUInt32LE(0x06054b50);e.writeUInt16LE(files.size,8);e.writeUInt16LE(files.size,10);e.writeUInt32LE(directory.length,12);e.writeUInt32LE(offset,16);
+ assert.ok(offset+directory.length+22<=totalLimit,'Package exceeds ZIP size limit');
+ return Buffer.concat([...locals,directory,e]);
+}
+function inspectSavedRevision(input){
+ const p=validatePrivatePackage(input);
+ assert.ok(Object.keys(p.release).every(k=>keys.includes(k)),'Unsupported release field');
+ assert.deepEqual(p.clientFiles,[],'Client file records not supported yet');
+ assert.deepEqual(p.contributions,[],'Contribution records not supported yet');
+ const d={...p.release,changes:p.changes};
+ validateExportDraft(d);
+ assert.deepEqual(p.validation,reviewReport(d),'Validation report does not match draft');
+ return {draft:d,archiveSha256:p.archiveSha256,canImport:false,canPublish:false};
+}
+function exportSavedRevision(d){
+ validateExportDraft(d);
+ const {changes,...release}=d;
+ const files=new Map([
+  ['release.json',json(release)],['changes.json',json(changes)],['client-files.json',json([])],['contributions.json',json([])],
+  ['validation-report.json',json(reviewReport(d))],
+  ['CHANGELOG.md',Buffer.from('# Private draft — '+d.version+'\n\n'+changes.map(c=>'# '+c.title+'\n'+c.description).join('\n\n')+'\n','utf8')],
+  ['README.md',Buffer.from('NAXX private saved-revision review package.\nNot approved for publication or automatic import.\nIncludes original import evidence and historical origin where present.\nClient files, contributions, media, earlier revisions and unfinished recovery copies are not included. This is not a workspace backup.\nKeep private; do not commit, share or upload without owner review.\n','utf8')]
+ ]);
+ const manifest={schemaVersion:1,kind:'naxx-private-review',files:[...files].map(([path,b])=>({path,size:b.length,sha256:sha(b)}))};
+ files.set('package-manifest.json',json(manifest));
+ const zip=zipStored(files),verified=inspectSavedRevision(zip);
+ assert.deepEqual(verified.draft,d,'Private package round-trip changed draft');
+ return {zip,sha256:verified.archiveSha256,filename:'NAXX-private-'+d.version+'-r'+d.draftRevision+'.zip'};
+}
+module.exports={exportSavedRevision,inspectSavedRevision};

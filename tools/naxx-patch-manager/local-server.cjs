@@ -84,10 +84,18 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     if(existing)return respond(res,200,view(store.load(existing.id)));
     return respond(res,201,view(store.create(h.openHistoricalDraft(archive,body.releaseId,{entryDate:body.entryDate}))));
    }
-   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard|preview))?$/.exec(req.url);
+   const match=/^\/api\/draft\/([^/]+)(?:\/(edit|add|move|release|import-preview|import-accept|history|restore|snapshot|scratch|scratch-discard|preview|export))?$/.exec(req.url);
    if(match&&uuid.test(match[1])){
     const id=match[1],op=match[2],d=store.load(id);
     if(req.method==='GET'&&!op)return respond(res,200,view(d));
+    if(req.method==='POST'&&op==='export'){
+     const body=await authenticatedBody();strictObject(body,['revision']);
+     const current=store.load(id);
+     if(current.draftRevision!==body.revision)throw Error('Draft revision conflict');
+     const result=require('./private-export.cjs').exportSavedRevision(current);
+     res.writeHead(200,{'Content-Type':'application/zip','Content-Length':result.zip.length,'Content-Disposition':'attachment; filename="'+result.filename+'"','X-NAXX-Package-SHA256':result.sha256});
+     return res.end(result.zip);
+    }
     if(req.method==='POST'&&op==='preview'){
      const body=await authenticatedBody();strictObject(body,['revision','scope']);
      if(body.scope!==undefined&&!['patch','archive'].includes(body.scope))throw Error('Unsupported preview scope');
