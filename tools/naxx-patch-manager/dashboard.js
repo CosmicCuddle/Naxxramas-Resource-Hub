@@ -319,6 +319,7 @@ const clientFields={'client-filename':'filename','client-version':'packageVersio
 function fillClientRecord(id){
  const record=(draft?.clientFiles||[]).find(c=>c.id===id);
  for(const [key,field] of Object.entries(clientFields))el(key).value=record?.[field]??(field==='requirement'?'unknown':'');
+ el('client-local-file').value='';el('client-hash-state').textContent='No file inspected. Up to 128 MiB; larger files require an independently calculated checksum.';
  clientDirty=false;
 }
 function closeClientFiles(){
@@ -337,7 +338,37 @@ el('client-select').addEventListener('change',()=>{
  if(clientDirty){el('client-select').value=el('client-select').dataset.previous||'';status('Save or close the current record before selecting another.');return;}
  fillClientRecord(el('client-select').value);el('client-select').dataset.previous=el('client-select').value;
 });
-el('client-form').addEventListener('input',()=>{clientDirty=true;});
+el('client-form').addEventListener('input',e=>{if(e.target.id!=='client-local-file')clientDirty=true;});
+el('client-local-file').addEventListener('change',()=>{el('client-hash-state').textContent='File selected. Calculate to inspect its bytes locally.';});
+el('client-calculate').addEventListener('click',action(async()=>{
+ if(!clientOpen)return;
+ const file=el('client-local-file').files[0],name=el('client-filename').value;
+ const state=el('client-hash-state');
+ if(!file)throw Error('Select an MPQ file first.');
+ if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.mpq$/i.test(file.name))throw Error('Invalid MPQ filename.');
+ if(name&&name.toLowerCase()!==file.name.toLowerCase())throw Error('Selected filename does not match the client record.');
+ if(file.size===0||file.size>128*1024*1024)throw Error('Select a nonempty file up to 128 MiB. For larger files use an independently calculated checksum.');
+ if(!window.crypto?.subtle)throw Error('Local browser checksum support is unavailable.');
+ state.textContent='Calculating locally…';
+ try{
+  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  const checksum=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const expectedSize=el('client-size').value,expectedSha=el('client-sha').value;
+  if((expectedSize!==''&&Number(expectedSize)!==file.size)||(expectedSha&&expectedSha!==checksum)){
+   state.textContent='Mismatch — existing metadata retained. Review the selected file and expected values.';
+   throw Error('File size or checksum differs from the record. Nothing replaced.');
+  }
+  if(!name)el('client-filename').value=file.name;
+  el('client-size').value=String(file.size);el('client-sha').value=checksum;
+  clientDirty=true;
+  state.textContent='Local size and SHA-256 calculated. Save explicitly. Client record remains unverified.';
+  status('Local file metadata calculated — no file uploaded.');
+ }catch(err){
+  if(state.textContent==='Calculating locally…')state.textContent='Calculation failed. Existing metadata retained.';
+  throw err;
+ }
+}));
+
 el('client-form').addEventListener('submit',action(async()=>{
  if(!clientOpen)return;
  const patch=Object.fromEntries(Object.entries(clientFields).map(([key,field])=>[field,el(key).value]));

@@ -28,7 +28,8 @@ test('export refuses tampered source evidence, unsupported data and invalid boun
  const d=draft(),bad=structuredClone(d);bad.imports[0].source+='tamper';
  assert.throws(()=>exportSavedRevision(bad),/integrity/);
  assert.throws(()=>exportSavedRevision({...d,canPublish:true}),/private draft/);
- assert.throws(()=>exportSavedRevision({...d,clientFiles:[]}),/Unexpected private draft field/);
+ assert.throws(()=>exportSavedRevision({...d,unsupportedField:[]}),/Unexpected private draft field/);
+ assert.throws(()=>exportSavedRevision({...d,clientFiles:[]}),/Empty explicit client inventory/);
  const damaged=exportSavedRevision(d).zip;damaged[42]^=1;
  assert.throws(()=>inspectSavedRevision(damaged));
 });

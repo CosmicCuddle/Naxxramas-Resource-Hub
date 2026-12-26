@@ -37,3 +37,16 @@ test('historical snapshot and identity must match audited archive; reserved vers
  assert.throws(()=>preparePackage(exportSavedRevision(reserved).zip,archive,store),/Duplicate/);
  assert.equal(store.list().length,0);
 });
+
+test('client metadata survives canonical ZIP transfer and retains unverified status',t=>{
+ const store=fixture(t);
+ const d=m.createDraft({version:'99.0.0.0.1',title:'Synthetic client transfer',entryDate:'2026-12-26'});
+ const next=m.addClientFile(d,0,{filename:'patch-V.mpq',packageVersion:'fixture',sizeBytes:42,sha256:'a'.repeat(64),compatibility:'fixture',requirement:'optional',downloadUrl:'https://example.invalid/file',instructions:'fixture'});
+ const zip=exportSavedRevision(next),p=preparePackage(zip.zip,archive,store);
+ assert.equal(store.list().length,0);
+ assert.deepEqual(p.draft.clientFiles,next.clientFiles);
+ const saved=acceptPackage(p,store);
+ assert.equal(saved.clientFiles[0].verification,'unverified');
+ assert.deepEqual(inspectSavedRevision(exportSavedRevision(saved).zip).draft,saved);
+ assert.ok(m.reviewDraft(saved).errors.some(x=>x.includes('client file is unverified')));
+});
