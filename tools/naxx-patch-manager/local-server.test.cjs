@@ -80,3 +80,11 @@ test('expired session refuses reads and mutations',async t=>{
  assert.equal((await request('/api/session')).res.status,401);
  assert.equal((await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'})).res.status,401);
 });
+
+test('session status reports time remaining without extending idle expiry',async t=>{
+ const {request,login}=await fixture(t,{sessionMs:3000});await login();
+ const a=(await request('/api/session')).data.remainingMs;
+ await new Promise(r=>setTimeout(r,60));
+ const b=(await request('/api/session')).data.remainingMs;
+ assert.ok(a>0&&a<=3000);assert.ok(b<a);
+});

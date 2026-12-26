@@ -1,8 +1,23 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false;
 const status=s=>{el('status').textContent=s;};
-const setDirty=value=>{dirty=value;};
+const saveState=s=>{el('save-state').textContent=s;};
+function cancelSave(){clearTimeout(saveTimer);saveTimer=null;}
+function setDirty(value){
+ dirty=value;
+ if(!value){cancelSave();saveState('Saved locally');}
+ else saveState('Unsaved changes');
+}
+function scheduleSave(){
+ cancelSave();
+ if(!dirty||!selected||!el('autosave').checked||autoPaused)return;
+ saveTimer=setTimeout(()=>{
+  if(busy){scheduleSave();return;}
+  if(!dirty||!selected||!el('autosave').checked||autoPaused)return;
+  void runSave(true);
+ },1200);
+}
 window.addEventListener('beforeunload',e=>{if(dirty||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=true;
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
@@ -10,7 +25,7 @@ function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=tru
  try{await fn();}catch(err){status(err.message);}finally{controls.forEach((x,i)=>x.disabled=states[i]);busy=false;}};}
 function clearImport(){importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
- draft=null;selected=null;setDirty(false);clearImport();el('dashboard').hidden=true;el('editor').hidden=true;
+ cancelSave();autoPaused=false;draft=null;selected=null;setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
  for(const id of ['changes','drafts','history','editor-title','editor-meta'])el(id).replaceChildren();
  for(const id of ['description','change-title','version','title','date','access-code'])el(id).value='';
  el('login').hidden=false;
@@ -18,7 +33,10 @@ function lockView(){
 async function api(url,body){
  const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify(body)};
  const res=await fetch(url,options),data=await res.json();
- if(!res.ok){if(res.status===401&&url!=='/api/login'){lockView();throw Error('Session expired. Saved drafts retained; unsaved fields cleared. Restart local manager.');}throw Error(data.error||'Request failed');}
+ if(!res.ok){if(res.status===401&&url!=='/api/login'){
+ const hadUnsaved=dirty||!!el('import-source').value.trim();
+ lockView();throw Error(hadUnsaved?'Session expired. Saved revisions retained; unsaved input was not saved. Restart local manager.':'Session expired. Saved drafts retained. Restart local manager.');
+ }throw Error(data.error||'Request failed');}
  return data;
 }
 function button(parent,label,fn){
@@ -45,6 +63,7 @@ async function dashboard(){
  }
 }
 function choose(id){
+ autoPaused=false;
  selected=draft.changes.find(c=>c.id===id)||null;
  el('edit-form').hidden=!selected;el('up').disabled=!selected;el('down').disabled=!selected;
  if(selected){el('change-title').value=selected.title;el('description').value=selected.description;el('category').value=selected.primaryCategoryId;el('update-type').value=selected.updateType;el('change-type').value=selected.changeType;}
@@ -55,7 +74,7 @@ function show(d,id){
  draft=d;el('editor').hidden=false;el('editor-title').textContent='Patch '+d.version+' — '+d.title;
  el('editor-meta').textContent='Saved revision '+d.draftRevision+' · '+(d.historical?'Historical dates: '+d.historical.dates.join(' / '):d.entryDate)+' · Private draft';
  el('changes').replaceChildren();
- for(const c of d.changes)button(el('changes'),c.title,async()=>{checkDirty();choose(c.id);});
+ for(const c of d.changes){const item=button(el('changes'),c.title,async()=>{checkDirty();choose(c.id);});item.dataset.changeId=c.id;}
  choose(id||d.changes[0]?.id);status('Draft opened locally.');
 }
 el('login-form').addEventListener('submit',action(async()=>{
@@ -65,11 +84,48 @@ el('login-form').addEventListener('submit',action(async()=>{
 el('create-form').addEventListener('submit',action(async()=>{
  checkSwitch();show(await api('/api/create',{version:el('version').value,title:el('title').value,entryDate:el('date').value}));await dashboard();
 }));
-el('edit-form').addEventListener('input',()=>setDirty(true));
-el('edit-form').addEventListener('submit',action(async()=>{
- if(!selected)return;const id=selected.id;
- show(await api('/api/draft/'+draft.id+'/edit',{revision:draft.draftRevision,changeId:id,patch:{title:el('change-title').value,description:el('description').value,primaryCategoryId:el('category').value,updateType:el('update-type').value,changeType:el('change-type').value}}),id);status('Change saved privately.');
-}));
+function currentPatch(){
+ return {title:el('change-title').value,description:el('description').value,primaryCategoryId:el('category').value,updateType:el('update-type').value,changeType:el('change-type').value};
+}
+async function runSave(automatic=false){
+ if(busy||!selected)return;
+ cancelSave();
+ if(!dirty){if(!automatic)status('No unsaved changes.');return;}
+ if(!el('edit-form').checkValidity()){
+  saveState('Complete the heading before saving.');
+  if(!automatic)el('edit-form').reportValidity();
+  return;
+ }
+ const id=selected.id,patch=currentPatch();
+ busy=true;saveState('Saving locally…');
+ try{
+  const next=await api('/api/draft/'+draft.id+'/edit',{revision:draft.draftRevision,changeId:id,patch});
+  draft=next;selected=next.changes.find(c=>c.id===id);
+  // Do not replace focused inputs. Further typing during an in-flight save
+  // must survive the response and be committed as another revision.
+  el('editor-meta').textContent='Saved revision '+next.draftRevision+' · '+(next.historical?'Historical dates: '+next.historical.dates.join(' / '):next.entryDate)+' · Private draft';
+  for(const item of el('changes').querySelectorAll('button'))if(item.dataset.changeId===id)item.textContent=selected.title;
+  setDirty(JSON.stringify(currentPatch())!==JSON.stringify(patch));
+  autoPaused=false;
+  status(automatic?'Change autosaved privately.':'Change saved privately.');
+ }catch(err){
+  autoPaused=true;
+  if(draft&&dirty)saveState('Not saved — retry Save change.');
+  status(err.message);
+ }finally{busy=false;if(dirty&&!autoPaused)scheduleSave();}
+}
+el('edit-form').addEventListener('input',e=>{if(e.target.id==='autosave')return;setDirty(true);scheduleSave();});
+el('autosave').addEventListener('change',()=>{
+ // Toggling preference is not a content edit.
+ autoPaused=false;cancelSave();
+ if(dirty&&el('autosave').checked)scheduleSave();
+});
+el('edit-form').addEventListener('submit',e=>{e.preventDefault();void runSave(false);});
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!el('editor').hidden&&!el('dashboard').hidden){
+  e.preventDefault();void runSave(false);
+ }
+});
 el('add').addEventListener('click',action(async()=>{
  checkDirty();const d=await api('/api/draft/'+draft.id+'/add',{revision:draft.draftRevision,patch:{title:'New change',description:''}});show(d,d.changes.at(-1).id);
 }));
@@ -94,4 +150,14 @@ el('accept-import').addEventListener('click',action(async()=>{
 el('logout').addEventListener('click',action(async()=>{
  checkSwitch();await api('/api/logout',{});lockView();status('Workspace locked. Restart the local manager for a new access code.');
 }));
-setInterval(async()=>{if(el('dashboard').hidden||busy)return;try{await api('/api/session');}catch(e){status(e.message);}},15000);
+setInterval(async()=>{
+ if(el('dashboard').hidden||busy)return;
+ try{
+  const result=await api('/api/session');
+  // Ignore an older poll response if the workspace was locked meanwhile.
+  if(el('dashboard').hidden)return;
+  const warn=result.remainingMs<=120000;
+  el('session-warning').hidden=!warn;
+  el('session-warning').textContent=warn?'Local session expires soon. Save or review pasted notes before locking.':'';
+ }catch(e){status(e.message);}
+},15000);

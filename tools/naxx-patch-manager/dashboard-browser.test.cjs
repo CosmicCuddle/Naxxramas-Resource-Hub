@@ -33,18 +33,47 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#accept-import').click();
  await page.waitForFunction(()=>document.querySelectorAll('#changes button').length===2);
  await page.locator('#changes button').first().click();
+ await page.locator('#autosave').uncheck();
  await page.locator('#change-title').fill('Edited fixture');
  await page.locator('#category').selectOption('classes-abilities');
  await page.locator('#update-type').selectOption('server');
  await page.locator('#change-type').selectOption('Fixed');
  await page.getByRole('button',{name:'Save change',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Change saved privately.');
- const id=store.list()[0].id,saved=store.load(id);
+ const id=store.list()[0].id;let saved=store.load(id);
  assert.equal(saved.changes[0].title,'Edited fixture');
  assert.equal(saved.changes[0].primaryCategoryId,'classes-abilities');
  assert.equal(saved.changes[0].updateType,'server');
  assert.equal(saved.changes[0].changeType,'Fixed');
  assert.equal(saved.canPublish,false);
+ await page.locator('#description').fill('Keyboard save fixture');
+ await page.keyboard.press('Control+s');
+ await page.waitForFunction(()=>document.querySelector('#save-state').textContent==='Saved locally');
+ assert.equal(store.load(id).changes[0].description,'Keyboard save fixture');
+ await page.locator('#autosave').check();
+ await page.locator('#description').fill('Autosaved fixture');
+ await page.waitForFunction(()=>document.querySelector('#status').textContent==='Change autosaved privately.');
+ assert.equal(store.load(id).changes[0].description,'Autosaved fixture');
+ assert.equal(await page.locator('#description').evaluate(el=>document.activeElement===el),true);
+ // Hold the first save response while the user continues typing.
+ let releaseResponse,started;
+ const responseGate=new Promise(r=>{releaseResponse=r;});
+ const startedGate=new Promise(r=>{started=r;});
+ let held=false;
+ const hold=async route=>{
+  if(!held){held=true;const response=await route.fetch();started();await responseGate;await route.fulfill({response});}
+  else await route.continue();
+ };
+ await page.route('**/api/draft/*/edit',hold);
+ await page.locator('#description').fill('First in-flight edit');
+ await startedGate;
+ await page.locator('#description').fill('Later in-flight edit');
+ releaseResponse();
+ await page.waitForFunction(()=>document.querySelector('#save-state').textContent==='Saved locally');
+ assert.equal(await page.locator('#description').inputValue(),'Later in-flight edit');
+ assert.equal(store.load(id).changes[0].description,'Later in-flight edit');
+ await page.unroute('**/api/draft/*/edit',hold);
+ saved=store.load(id);
  await page.locator('#drafts button').first().click();
  await page.waitForFunction(()=>document.querySelector('#change-title').value==='Edited fixture');
  await page.locator('#import-source').fill('Unsaved synthetic paste');
