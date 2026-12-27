@@ -62,3 +62,13 @@ test('canonical package transfers private PNG media and unchanged change identit
  assert.deepEqual(saved.media,d.media);
  assert.deepEqual(inspectSavedRevision(exportSavedRevision(saved).zip).draft,saved);
 });
+
+test('canonical package transfer retains pending contributor source and does not integrate proposals',t=>{
+ const store=fixture(t);
+ const d=m.stageContribution(m.createDraft({version:'99.0.0.0.1',title:'Synthetic transfer',entryDate:'2026-12-27'}),0,JSON.stringify(require('./contribution-fixture.cjs').contribution(),null,2));
+ const e=exportSavedRevision(d),p=preparePackage(e.zip,archive,store);
+ assert.equal(store.list().length,0);
+ const saved=acceptPackage(p,store);assert.deepEqual(saved.contributions,d.contributions);assert.deepEqual(saved.changes,[]);
+ assert.deepEqual(inspectSavedRevision(exportSavedRevision(saved).zip).draft,saved);
+ assert.ok(m.reviewDraft(saved).errors.includes('Pending developer contributions require technical and owner review'));
+});

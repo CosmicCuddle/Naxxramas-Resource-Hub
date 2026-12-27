@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null,clientOpen=false,clientDirty=false,mediaOpen=false;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null,clientOpen=false,clientDirty=false,mediaOpen=false,contributionOpen=false,contributionReviewId=null;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
@@ -57,7 +57,7 @@ function scheduleSave(){
   void runSave(true);
  },1200);
 }
-window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||mediaOpen||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=true;
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
  controls.forEach(x=>x.disabled=true);
@@ -92,7 +92,7 @@ function displayScratch(s){
 }
 function clearImport(){cancelScratch();el('import-file').value='';el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
- closeMedia();closeClientFiles();
+ closeContributions();closeMedia();closeClientFiles();
  clearPackageReview();el('package-file').value='';
  closeWebsitePreview();closeMetadata();
  cancelScratch();scratchOwner=null;scratchPaused=false;clearScratchReview();cancelSave();autoPaused=false;draft=null;selected=null;undoStack=[];redoStack=[];closeRevisions();updateRevisionButtons();setDirty(false);clearImport();el('session-warning').hidden=true;el('dashboard').hidden=true;el('editor').hidden=true;
@@ -104,7 +104,7 @@ async function api(url,body){
  const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify(body)};
  const res=await fetch(url,options),data=await res.json();
  if(!res.ok){if(res.status===401&&url!=='/api/login'){
- const hadUnsaved=dirty||metadataDirty||clientDirty||mediaOpen||!!el('import-source').value.trim();
+ const hadUnsaved=dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||!!el('import-source').value.trim();
  lockView();throw Error(hadUnsaved?'Session expired. Saved revisions retained; unsaved input was not saved. Restart local manager.':'Session expired. Saved drafts retained. Restart local manager.');
  }throw Error(data.error||'Request failed');}
  return data;
@@ -112,7 +112,7 @@ async function api(url,body){
 function button(parent,label,fn){
  const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action(fn));parent.append(b);return b;
 }
-function checkDirty(){if(mediaOpen)throw Error('Save or close the media panel before switching.');if(clientOpen)throw Error('Save or close the client record before switching.');if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
+function checkDirty(){if(contributionOpen)throw Error('Save or close the contribution panel before switching.');if(mediaOpen)throw Error('Save or close the media panel before switching.');if(clientOpen)throw Error('Save or close the client record before switching.');if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
 function clearPackageReview(){
  packageReviewId=null;el('package-review').hidden=true;el('package-summary').textContent='';el('package-digest').textContent='';el('package-changes').replaceChildren();
 }
@@ -145,6 +145,10 @@ el('review-package').addEventListener('click',action(async()=>{
  }
  for(const item of p.draft.media||[]){
   const line=document.createElement('p');line.textContent='Private screenshot: '+item.filename+' · '+item.width+' × '+item.height+' · '+item.sha256+' · '+item.altText;el('package-changes').append(line);
+ }
+ for(const row of p.draft.contributions||[]){
+  const detail=document.createElement('details'),heading=document.createElement('summary'),content=document.createElement('pre');
+  heading.textContent='Pending contribution: '+row.contribution.contributorId+' — '+row.contribution.contributionId;content.textContent=JSON.stringify(row,null,2);detail.append(heading,content);el('package-changes').append(detail);
  }
  for(const error of p.draft.review.errors){const line=document.createElement('p');line.textContent=error;el('package-changes').append(line);}
  el('package-review').hidden=false;status('Private package reviewed. No draft has been created.');
@@ -184,7 +188,7 @@ function choose(id){
  setDirty(false);
 }
 function show(d,id,mode='open'){
- closeMedia();closeClientFiles();
+ closeContributions();closeMedia();closeClientFiles();
  closeWebsitePreview();closeMetadata();
  cancelScratch();clearScratchReview();
  if(!draft||draft.id!==d.id)clearImport();
@@ -208,7 +212,7 @@ function currentPatch(){
  return {title:el('change-title').value,description:el('description').value,primaryCategoryId:el('category').value,updateType:el('update-type').value,changeType:el('change-type').value};
 }
 async function runSave(automatic=false){
- if(busy||!selected||metadataOpen||websitePreviewOpen||clientOpen||mediaOpen)return;
+ if(busy||!selected||metadataOpen||websitePreviewOpen||clientOpen||mediaOpen||contributionOpen)return;
  cancelSave();
  if(!dirty){if(!automatic)status('No unsaved changes.');return;}
  if(!el('edit-form').checkValidity()){
@@ -243,7 +247,7 @@ el('autosave').addEventListener('change',()=>{
 el('edit-form').addEventListener('submit',e=>{e.preventDefault();void runSave(false);});
 document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!el('editor').hidden&&!el('dashboard').hidden){
-  e.preventDefault();if(websitePreviewOpen)return;if(mediaOpen)el('media-form').requestSubmit();else if(clientOpen)el('client-form').requestSubmit();else if(metadataOpen)el('metadata-form').requestSubmit();else void runSave(false);
+  e.preventDefault();if(websitePreviewOpen||contributionOpen)return;if(mediaOpen)el('media-form').requestSubmit();else if(clientOpen)el('client-form').requestSubmit();else if(metadataOpen)el('metadata-form').requestSubmit();else void runSave(false);
  }
 });
 function closeWebsitePreview(){
@@ -318,6 +322,40 @@ el('open-website-preview').addEventListener('click',action(async()=>{
  status('Private saved-revision preview opened.');
 }));
 el('close-website-preview').addEventListener('click',action(async()=>{closeWebsitePreview();status('Returned to editing.');}));
+function clearContributionReview(){
+ contributionReviewId=null;el('contribution-review').hidden=true;el('contribution-digest').textContent='';el('contribution-content').textContent='';
+}
+function closeContributions(){
+ contributionOpen=false;clearContributionReview();el('contribution-source').value='';el('contribution-list').replaceChildren();
+ el('contribution-panel').hidden=true;el('open-contributions').hidden=false;el('editor-work').hidden=false;
+}
+el('open-contributions').addEventListener('click',action(async()=>{
+ checkSwitch();cancelSave();cancelScratch();
+ el('contribution-list').replaceChildren();
+ for(const row of draft.contributions||[]){
+  const detail=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('pre');
+  summary.textContent=row.contribution.contributorId+' — pending review — '+row.contribution.contributionId;
+  content.textContent=JSON.stringify(row,null,2);detail.append(summary,content);el('contribution-list').append(detail);
+ }
+ contributionOpen=true;el('contribution-panel').hidden=false;el('editor-work').hidden=true;el('open-contributions').hidden=true;
+}));
+el('contribution-source').addEventListener('input',clearContributionReview);
+el('review-contribution').addEventListener('click',action(async()=>{
+ if(!contributionOpen)return;
+ clearContributionReview();
+ const p=await api('/api/draft/'+draft.id+'/contribution-review',{revision:draft.draftRevision,source:el('contribution-source').value});
+ if(p.canPublish!==false)throw Error('Unexpected contribution review boundary.');
+ contributionReviewId=p.reviewId;el('contribution-digest').textContent='SHA256: '+p.sourceSha256;
+ el('contribution-content').textContent=JSON.stringify(p.contribution,null,2);el('contribution-review').hidden=false;
+ status('Contribution reviewed privately. No patch changes saved.');
+}));
+el('accept-contribution').addEventListener('click',action(async()=>{
+ if(!contributionOpen||!contributionReviewId)throw Error('Review the contribution first.');
+ const reviewId=contributionReviewId;clearContributionReview();
+ const next=await api('/api/draft/'+draft.id+'/contribution-accept',{revision:draft.draftRevision,reviewId});
+ show(next,selected?.id,'mutation');status('Contribution saved as pending review. Player-facing changes unchanged.');
+}));
+el('close-contributions').addEventListener('click',action(async()=>{closeContributions();status('Contribution panel closed. Unsaved submission discarded.');}));
 const mediaUrls=new Set();
 function closeMedia(){
  for(const url of mediaUrls)URL.revokeObjectURL(url);

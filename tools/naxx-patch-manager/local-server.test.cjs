@@ -333,3 +333,24 @@ test('private screenshot retrieval requires authentication, exact revision and s
  await request('/api/logout',{});
  assert.equal((await request(base+'/media-view',{revision:2,mediaId})).res.status,401);
 });
+
+test('contribution review is authenticated and revision bound, with explicit single-use acceptance',async t=>{
+ const {request,login,store}=await fixture(t);
+ assert.equal((await request('/api/draft/00000000-0000-4000-8000-000000000000/contribution-review',{revision:0,source:'{}'})).res.status,401);
+ await login();
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Fixture',entryDate:'2026-12-27'});
+ const base='/api/draft/'+a.id,source=JSON.stringify(require('./contribution-fixture.cjs').contribution());
+ assert.equal((await request(base+'/contribution-accept',{revision:0,reviewId:'invalid'})).res.status,400);
+ const {res,data:p}=await request(base+'/contribution-review',{revision:0,source});
+ assert.equal(res.status,200);assert.equal(p.canPublish,false);assert.equal(store.load(a.id).contributions,undefined);
+ await request(base+'/add',{revision:0,patch:{title:'Local fixture'}});
+ assert.equal((await request(base+'/contribution-accept',{revision:0,reviewId:p.reviewId})).res.status,409);
+ const before=store.load(a.id),{data:q}=await request(base+'/contribution-review',{revision:1,source});
+ const {res:accepted,data:b}=await request(base+'/contribution-accept',{revision:1,reviewId:q.reviewId});
+ assert.equal(accepted.status,200);assert.equal(b.contributions[0].status,'pending-review');
+ assert.deepEqual(b.changes,before.changes);assert.equal(store.load(a.id).contributions[0].source,source);
+ assert.equal((await request(base+'/contribution-accept',{revision:1,reviewId:q.reviewId})).res.status,400);
+ assert.equal((await request(base+'/contribution-review',{revision:2,source})).res.status,409);
+ const {data:zip}=await request(base+'/export',{revision:2});
+ assert.deepEqual(require('./private-export.cjs').inspectSavedRevision(zip).draft,store.load(a.id));
+});

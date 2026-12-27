@@ -68,6 +68,7 @@ function validateDraft(d){
   assert(typeof c.description==='string'&&c.description.length<=1000000,'Invalid description');
   assert(categories.has(c.primaryCategoryId)&&updates.has(c.updateType)&&actions.has(c.changeType),'Invalid change classification');
  }
+ if(own(d,'contributions'))require('./contributions.cjs').validateContributions(d.contributions);
  if(own(d,'media'))require('./media.cjs').validateMedia(d.media,d.changeIds);
  if(own(d,'clientFiles'))require('./client-files.cjs').validateClientFiles(d.clientFiles);
  if(own(d,'packageOrigins')){
@@ -121,6 +122,9 @@ function editChange(d,expectedRevision,changeId,patch){
   const c=next.changes.find(c=>c.id===changeId);assert(c,'Change not found');
   for(const k of allowed)if(own(patch,k))c[k]=copy(patch[k]);
  });
+}
+function stageContribution(d,expectedRevision,source){
+ return mutate(d,expectedRevision,next=>{next.contributions=require('./contributions.cjs').stageContribution(next.contributions||[],source);});
 }
 function addMedia(d,expectedRevision,input){
  return mutate(d,expectedRevision,next=>{next.media=require('./media.cjs').addMedia(next.media||[],next.changeIds,input);});
@@ -194,6 +198,7 @@ function reviewDraft(d){
  if(d.updateType==='unknown')errors.push('Release update type is not classified');
  if(!d.classifications.length)errors.push('Release classifications are missing');
  if(!d.changes.length)errors.push('No changes');
+ if(d.contributions?.length)errors.push('Pending developer contributions require technical and owner review');
  if(d.media?.length)errors.push('Private media requires separate publication review');
  for(const c of d.clientFiles||[])errors.push(c.filename+': client file is unverified; publication review required');
  if(unresolvedTemplatePrompts(d.title).length)errors.push('Patch title contains unfinished template prompts');
@@ -204,4 +209,4 @@ function reviewDraft(d){
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};
 }
-module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
+module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,stageContribution,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
