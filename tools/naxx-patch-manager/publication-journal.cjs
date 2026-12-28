@@ -160,8 +160,49 @@ function openJournal(root){
    recordOutcome(s.ledger,key,outcome,reference);return {kind:'outcome',key,outcome,reference};
   });
  }
+ // Exact-head copy, never an in-place restore. The source lock serializes
+ // against append; the destination is new, private, and never overwritten.
+ function backup(expectedHead,destination){
+  directory(root);verifyPath(destination);
+  const relative=path.relative(root,destination);
+  assert.ok(relative.length>0&&(path.isAbsolute(relative)||relative==='..'||relative.startsWith('..'+path.sep)),'Backup must be outside source journal');
+  assert.ok(!exists(destination),'Backup destination already exists');
+  try{fs.mkdirSync(lock,{mode:0o700});}catch(e){if(e.code==='EEXIST')throw Error('Journal locked; interrupted writer requires review');throw e;}
+  try{
+   const prior=scan({underLock:true});
+   assert.ok(hex(expectedHead,64)&&prior.head===expectedHead,'Journal head conflict; review recovery evidence');
+   fs.mkdirSync(destination,{mode:0o700});directory(destination);
+   const marker=path.join(destination,'.backup-incomplete');
+   writeNew(destination,'.backup-incomplete',{expectedHead,sequence:prior.sequence});
+   const names=['genesis.json',...Array.from({length:prior.sequence},(_,i)=>String(i+1).padStart(6,'0')+'.json')];
+   for(const name of names){
+    const from=path.join(root,name),to=path.join(destination,name);
+    const original=readFile(from);
+    const bytes=fs.readFileSync(from);
+    assert.equal(bytes.length,original.size,'Source changed during copy');
+    assert.deepEqual(JSON.parse(bytes.toString('utf8')),original.value,'Source changed during copy');
+    const fd=fs.openSync(to,'wx',0o600);
+    try{fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+    const copy=readFile(to);
+    assert.deepEqual(copy.value,original.value,'Backup record mismatch');
+    assert.ok(fs.readFileSync(to).equals(bytes),'Backup bytes mismatch');
+   }
+   assert.deepEqual(scan({underLock:true}),prior,'Source changed during backup');
+   syncDirectory(destination);
+   // Marker remains until every source byte and the locked chain are checked.
+   fs.unlinkSync(marker);syncDirectory(destination);syncDirectory(path.dirname(destination));
+   try{
+    const verified=openJournal(destination).read(expectedHead);
+    assert.deepEqual(verified,prior,'Backup replay mismatch');
+    return {head:verified.head,sequence:verified.sequence,publicationCount:verified.history.length,announcementEventCount:verified.ledger.length,canPublish:false,canAnnounce:false};
+   }catch(e){
+    writeNew(destination,'.backup-incomplete',{expectedHead,sequence:prior.sequence});
+    throw e;
+   }
+  }finally{fs.rmdirSync(lock);}
+ }
  // Inspection is read-only and explicitly not proof that a restored journal is
  // complete. Mutations require an externally retained expected head.
- return {inspect:()=>scan(),read,appendPublication,reserveAnnouncement,reservePlannedAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
+ return {inspect:()=>scan(),read,backup,appendPublication,reserveAnnouncement,reservePlannedAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
 }
 module.exports={createJournal,openJournal,genesis};

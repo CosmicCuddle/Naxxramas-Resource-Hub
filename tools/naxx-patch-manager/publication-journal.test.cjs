@@ -53,3 +53,40 @@ test('journal refuses corrupted, missing or interrupted records and Git workspac
  fs.mkdirSync(path.join(path.dirname(p),'.git'));
  assert.throws(()=>openJournal(p),/Git checkout/);
 });
+
+
+test('journal backup preserves exact bytes, publication and uncertain reservation on fresh recovery',t=>{
+ const p=root(t),j=createJournal(p),f=fixture();
+ const published=j.appendPublication(genesis,f.record),reserved=j.reserveAnnouncement(published.head,f.approval);
+ const finished=j.finishAnnouncement(reserved.head,reserved.ledger[0].key,'uncertain','Synthetic delivery interruption');
+ const backup=path.join(path.dirname(p),'backup'),recovery=path.join(path.dirname(p),'recovery');
+ const copied=j.backup(finished.head,backup);
+ assert.equal(copied.head,finished.head);assert.equal(copied.sequence,3);assert.equal(copied.canAnnounce,false);
+ assert.deepEqual(openJournal(backup).read(finished.head),finished);
+ for(const name of fs.readdirSync(p))assert.ok(fs.readFileSync(path.join(p,name)).equals(fs.readFileSync(path.join(backup,name))));
+ assert.throws(()=>j.backup(finished.head,backup),/already exists/);
+ const restored=openJournal(backup).backup(finished.head,recovery);
+ assert.equal(restored.head,finished.head);
+ const recovered=openJournal(recovery);
+ assert.deepEqual(recovered.read(finished.head),finished);
+ assert.throws(()=>recovered.reserveAnnouncement(finished.head,f.approval),/Duplicate/);
+ assert.throws(()=>recovered.finishAnnouncement(finished.head,reserved.ledger[0].key,'sent','Retry'),/terminal/);
+ assert.deepEqual(j.read(finished.head),finished);
+});
+test('backup refuses stale heads, nested destinations, incomplete files and interrupted source locks',t=>{
+ const p=root(t),j=createJournal(p),f=fixture(),published=j.appendPublication(genesis,f.record);
+ const old=path.join(path.dirname(p),'old'),dest=path.join(path.dirname(p),'new');
+ assert.throws(()=>j.backup(genesis,old),/head conflict/);assert.equal(fs.existsSync(old),false);
+ assert.throws(()=>j.backup(published.head,path.join(p,'nested')),/outside source/);
+ j.backup(published.head,old);
+ const reserved=j.reserveAnnouncement(published.head,f.approval);
+ assert.throws(()=>openJournal(old).backup(reserved.head,dest),/head conflict/);
+ assert.equal(fs.existsSync(dest),false);
+ fs.mkdirSync(path.join(p,'.write-lock'));
+ assert.throws(()=>j.backup(reserved.head,dest),/locked/);
+ fs.rmdirSync(path.join(p,'.write-lock'));
+ fs.writeFileSync(path.join(old,'.backup-incomplete'),'Synthetic interrupted copy',{mode:0o600});
+ assert.throws(()=>openJournal(old).backup(published.head,dest),/Unexpected journal file/);
+ assert.equal(fs.existsSync(dest),false);
+ assert.deepEqual(j.read(reserved.head),reserved);
+});
