@@ -54,3 +54,38 @@ test('verification fails closed for stale deployed content, redirect, oversized 
  await assert.rejects(verifyUsing({...f.input,assetApproval:{...f.input.assetApproval,confirmed:false}},f.history,t.fetcher),/asset-level/);
  assert.equal(t.calls.length,0);
 });
+
+
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {createJournal,openJournal,genesis}=require('./publication-journal.cjs');
+const {appendSynthetic,previewSynthetic}=require('./publication-operation.cjs');
+function journalFixture(t){
+ const parent=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'naxx-operation-'));
+ t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));
+ const root=path.join(parent,'journal');return {root,journal:createJournal(root)};
+}
+test('operational composition records only verified publication and previews without reserving',async t=>{
+ const f=fixture(),{root,journal}=journalFixture(t);
+ const result=await appendSynthetic(journal,genesis,f.input,transport(f).fetcher);
+ assert.equal(result.sequence,1);assert.equal(result.canAnnounce,false);
+ const reopened=openJournal(root),before=reopened.read(result.head);
+ const preview=await previewSynthetic(reopened,result.head,transport(f).fetcher);
+ assert.equal(preview.binding.version,f.input.draft.version);
+ assert.ok(preview.payload.content.includes(SITE+'patch-notes/#draft-release-'+f.input.draft.id));
+ assert.deepEqual(preview.payload.allowed_mentions,{parse:[]});
+ assert.ok(!preview.payload.content.includes('Synthetic public body'));
+ assert.equal(preview.canAnnounce,false);
+ assert.deepEqual(reopened.read(result.head),before);
+ const reserved=reopened.reserveAnnouncement(result.head,{manifestSha256:result.receipt.manifestSha256,deploymentCommit:result.receipt.deploymentCommit,ownerReference:'Synthetic reservation',confirmed:true});
+ await assert.rejects(previewSynthetic(reopened,reserved.head,transport(f).fetcher),/already reserved/);
+});
+test('operational composition refuses failed verification and stale journal head',async t=>{
+ const f=fixture(),{journal}=journalFixture(t);
+ await assert.rejects(appendSynthetic(journal,genesis,f.input,transport(f,{fail:'live'}).fetcher),/Live website asset mismatch/);
+ assert.equal(journal.read(genesis).sequence,0);
+ const result=await appendSynthetic(journal,genesis,f.input,transport(f).fetcher);
+ const stale=transport(f);await assert.rejects(appendSynthetic(journal,genesis,f.input,stale.fetcher),/head conflict/);
+ assert.equal(stale.calls.length,0);
+ await assert.rejects(previewSynthetic(journal,result.head,transport(f,{fail:'live'}).fetcher),/Live website asset mismatch/);
+ assert.equal(journal.read(result.head).ledger.length,0);
+});
