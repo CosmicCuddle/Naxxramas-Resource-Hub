@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null,clientOpen=false,clientDirty=false,mediaOpen=false,contributionOpen=false,contributionReviewId=null;
+let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null,clientOpen=false,clientDirty=false,mediaOpen=false,contributionOpen=false,contributionReviewId=null,inboxOpen=false,inboxReviewId=null;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
 function scratchState(message){el('scratch-state').textContent=message;}
@@ -57,7 +57,7 @@ function scheduleSave(){
   void runSave(true);
  },1200);
 }
-window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||(inboxOpen&&el('inbox-source').value.trim())||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=true;
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
  controls.forEach(x=>x.disabled=true);
@@ -92,6 +92,7 @@ function displayScratch(s){
 }
 function clearImport(){cancelScratch();el('import-file').value='';el('import-format').value='plain-text-markdown';importReview=null;el('import-source').value='';el('import-sections').replaceChildren();el('import-review').hidden=true;}
 function lockView(){
+ closeInbox();
  closeContributions();closeMedia();closeClientFiles();
  clearPackageReview();el('package-file').value='';
  closeWebsitePreview();closeMetadata();
@@ -104,7 +105,7 @@ async function api(url,body){
  const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify(body)};
  const res=await fetch(url,options),data=await res.json();
  if(!res.ok){if(res.status===401&&url!=='/api/login'){
- const hadUnsaved=dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||!!el('import-source').value.trim();
+ const hadUnsaved=dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||(inboxOpen&&el('inbox-source').value.trim())||!!el('import-source').value.trim();
  lockView();throw Error(hadUnsaved?'Session expired. Saved revisions retained; unsaved input was not saved. Restart local manager.':'Session expired. Saved drafts retained. Restart local manager.');
  }throw Error(data.error||'Request failed');}
  return data;
@@ -112,7 +113,7 @@ async function api(url,body){
 function button(parent,label,fn){
  const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action(fn));parent.append(b);return b;
 }
-function checkDirty(){if(contributionOpen)throw Error('Save or close the contribution panel before switching.');if(mediaOpen)throw Error('Save or close the media panel before switching.');if(clientOpen)throw Error('Save or close the client record before switching.');if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
+function checkDirty(){if(inboxOpen)throw Error('Close the contribution inbox before switching.');if(contributionOpen)throw Error('Save or close the contribution panel before switching.');if(mediaOpen)throw Error('Save or close the media panel before switching.');if(clientOpen)throw Error('Save or close the client record before switching.');if(websitePreviewOpen)throw Error('Return to editing before switching drafts.');if(metadataOpen)throw Error('Save or discard patch details before switching.');if(dirty)throw Error('Save the selected change before switching.');}
 function clearPackageReview(){
  packageReviewId=null;el('package-review').hidden=true;el('package-summary').textContent='';el('package-digest').textContent='';el('package-changes').replaceChildren();
 }
@@ -322,6 +323,43 @@ el('open-website-preview').addEventListener('click',action(async()=>{
  status('Private saved-revision preview opened.');
 }));
 el('close-website-preview').addEventListener('click',action(async()=>{closeWebsitePreview();status('Returned to editing.');}));
+function clearInboxReview(){
+ inboxReviewId=null;el('inbox-review').hidden=true;el('inbox-digest').textContent='';el('inbox-content').textContent='';
+}
+function closeInbox(){
+ inboxOpen=false;clearInboxReview();el('inbox-source').value='';el('inbox-list').replaceChildren();el('inbox-panel').hidden=true;
+}
+async function refreshInbox(){
+ const data=await api('/api/inbox');el('inbox-list').replaceChildren();
+ for(const row of data.entries){
+  const detail=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('pre');
+  summary.textContent=row.contribution.contributorId+' — unassigned — pending review';
+  content.textContent=JSON.stringify(row,null,2);detail.append(summary,content);el('inbox-list').append(detail);
+ }
+ if(!data.entries.length)el('inbox-list').textContent='No unassigned submissions.';
+}
+el('open-inbox').addEventListener('click',action(async()=>{
+ checkSwitch();cancelSave();cancelScratch();await refreshInbox();inboxOpen=true;el('inbox-panel').hidden=false;
+}));
+el('inbox-source').addEventListener('input',clearInboxReview);
+el('review-inbox').addEventListener('click',action(async()=>{
+ if(!inboxOpen)return;
+ clearInboxReview();
+ const p=await api('/api/inbox-review',{source:el('inbox-source').value});
+ if(p.canPublish!==false)throw Error('Unexpected inbox review boundary.');
+ inboxReviewId=p.reviewId;el('inbox-digest').textContent='SHA256: '+p.sourceSha256;
+ el('inbox-content').textContent=JSON.stringify(p.contribution,null,2);el('inbox-review').hidden=false;
+ status('Unassigned submission reviewed. Nothing saved.');
+}));
+el('accept-inbox').addEventListener('click',action(async()=>{
+ if(!inboxOpen||!inboxReviewId)throw Error('Review the submission first.');
+ const reviewId=inboxReviewId;clearInboxReview();
+ await api('/api/inbox-accept',{reviewId});el('inbox-source').value='';await refreshInbox();
+ status('Contribution saved in private inbox, unassigned.');
+}));
+el('close-inbox').addEventListener('click',action(async()=>{
+ await api('/api/inbox-cancel',{});closeInbox();status('Inbox closed. Unsaved submission discarded.');
+}));
 function clearContributionReview(){
  contributionReviewId=null;el('contribution-review').hidden=true;el('contribution-digest').textContent='';el('contribution-content').textContent='';
 }

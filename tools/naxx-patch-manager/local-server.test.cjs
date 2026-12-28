@@ -354,3 +354,26 @@ test('contribution review is authenticated and revision bound, with explicit sin
  const {data:zip}=await request(base+'/export',{revision:2});
  assert.deepEqual(require('./private-export.cjs').inspectSavedRevision(zip).draft,store.load(a.id));
 });
+
+test('unassigned inbox requires private review, rejects replay and rechecks duplicates',async t=>{
+ const {request,login,store}=await fixture(t);
+ assert.equal((await request('/api/inbox')).res.status,401);
+ assert.equal((await request('/api/inbox-review',{source:'{}'})).res.status,401);
+ await login();
+ const c=require('./contribution-fixture.cjs').contribution(),source=JSON.stringify(c);
+ const {res,data:p}=await request('/api/inbox-review',{source});
+ assert.equal(res.status,200);assert.equal(p.canPublish,false);assert.deepEqual(store.listInbox(),[]);
+ await request('/api/inbox-cancel',{});
+ assert.equal((await request('/api/inbox-accept',{reviewId:p.reviewId})).res.status,400);
+ const {data:q}=await request('/api/inbox-review',{source});
+ assert.equal((await request('/api/inbox-accept',{reviewId:q.reviewId})).res.status,201);
+ assert.equal((await request('/api/inbox-accept',{reviewId:q.reviewId})).res.status,400);
+ assert.equal((await request('/api/inbox-review',{source})).res.status,409);
+ assert.equal((await request('/api/inbox')).data.entries[0].status,'pending-review');
+ assert.equal(store.list().length,0);
+ const other=JSON.stringify({...c,contributionId:'00000000-0000-4000-8000-000000000022'});
+ const {data:r}=await request('/api/inbox-review',{source:other});
+ store.saveInbox(other);
+ assert.equal((await request('/api/inbox-accept',{reviewId:r.reviewId})).res.status,409);
+ assert.equal(store.listInbox().length,2);
+});

@@ -126,3 +126,34 @@ test('recovery preserves selected structured format, including after backup',t=>
  assert.equal(next.format,'json');
  assert.equal(store.load(a.id).draftRevision,0);
 });
+
+test('unassigned inbox persists independently, backs up and refuses cross-draft duplicates',t=>{
+ const {root,parent,store}=fixture(t),source=JSON.stringify(require('./contribution-fixture.cjs').contribution(),null,2);
+ const reviewed=store.reviewInbox(source);
+ assert.equal(store.listInbox().length,0);assert.equal(store.list().length,0);
+ const second=openWorkspace(root),saved=second.saveInbox(source);
+ assert.deepEqual(saved,reviewed);assert.deepEqual(store.listInbox(),[saved]);
+ assert.throws(()=>store.saveInbox(source),/Duplicate/);
+ const a=store.create(draft());
+ assert.throws(()=>store.save(a.id,0,m.stageContribution(a,0,source)),/Duplicate/);
+ assert.deepEqual(store.load(a.id),a);
+ const dest=path.join(parent,'inbox-backup');store.backupTo(dest);
+ assert.deepEqual(openWorkspace(dest).listInbox(),[saved]);
+ assert.deepEqual(openWorkspace(dest).load(a.id),a);
+ assert.ok(JSON.parse(fs.readFileSync(path.join(dest,'backup-manifest.json'),'utf8')).files.some(f=>f.name==='inbox-'+saved.contributionId+'.json'));
+});
+test('inbox refuses existing staged contributions, interrupted writes and corrupt source',t=>{
+ const {root,parent,store}=fixture(t),c=require('./contribution-fixture.cjs').contribution(),source=JSON.stringify(c);
+ const a=store.create(draft()),b=store.create(draft('1.0.7.0.1'));
+ store.save(a.id,0,m.stageContribution(a,0,source));
+ assert.throws(()=>store.reviewInbox(source),/Duplicate/);
+ assert.throws(()=>store.save(b.id,0,m.stageContribution(b,0,source)),/Duplicate/);
+ const other=JSON.stringify({...c,contributionId:'00000000-0000-4000-8000-000000000022'});
+ fs.mkdirSync(path.join(root,'.write-lock'));
+ assert.throws(()=>store.saveInbox(other),/locked/);
+ fs.rmdirSync(path.join(root,'.write-lock'));
+ const row=store.saveInbox(other),file=path.join(root,'inbox-'+row.contributionId+'.json');
+ fs.appendFileSync(file,'corrupt');
+ assert.throws(()=>store.listInbox());
+ const dest=path.join(parent,'corrupt-backup');assert.throws(()=>store.backupTo(dest));assert.equal(fs.existsSync(dest),false);
+});

@@ -74,6 +74,28 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
    if(req.method==='GET'&&req.url==='/api/dashboard')return respond(res,200,{drafts:store.list(),historical:catalogue,categories:taxonomy.categories,updateTypes:taxonomy.updateTypes,changeTypes,releaseClassifications:m.releaseClassifications,templates:require('./templates.cjs')});
    if(req.method==='GET'&&req.url==='/api/session')return respond(res,200,{ok:true,remainingMs:Math.max(0,activeSession.expires-Date.now())});
    if(req.method==='POST'&&req.url==='/api/logout'){session=null;return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'});}
+   if(req.method==='GET'&&req.url==='/api/inbox'){
+    return respond(res,200,{entries:store.listInbox().map(row=>({status:row.status,sourceSha256:row.sourceSha256,contribution:require('./contributions.cjs').parseContribution(row.source).contribution}))});
+   }
+   if(req.method==='POST'&&req.url==='/api/inbox-review'){
+    delete activeSession.inboxReview;
+    const body=await authenticatedBody();strictObject(body,['source']);
+    const row=store.reviewInbox(body.source),reviewId=token();
+    activeSession.inboxReview={reviewId,source:row.source};
+    return respond(res,200,{reviewId,...require('./contributions.cjs').parseContribution(row.source),canPublish:false});
+   }
+   if(req.method==='POST'&&req.url==='/api/inbox-accept'){
+    const body=await authenticatedBody();strictObject(body,['reviewId']);
+    const review=activeSession.inboxReview;
+    if(!review||!equal(body.reviewId,review.reviewId))throw Error('Inbox review required');
+    delete activeSession.inboxReview;
+    const row=store.saveInbox(review.source);
+    return respond(res,201,{status:row.status,sourceSha256:row.sourceSha256,contribution:require('./contributions.cjs').parseContribution(row.source).contribution,canPublish:false});
+   }
+   if(req.method==='POST'&&req.url==='/api/inbox-cancel'){
+    const body=await authenticatedBody();strictObject(body,[]);
+    delete activeSession.inboxReview;return respond(res,200,{ok:true});
+   }
    if(req.method==='POST'&&req.url==='/api/package-review'){
     delete activeSession.packageReview;
     if(req.headers['content-type']!=='application/zip')throw Error('ZIP required');

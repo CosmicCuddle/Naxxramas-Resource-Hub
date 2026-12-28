@@ -167,6 +167,52 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    return appendScratch({id,generation:expectedGeneration+1,baseRevision:d.draftRevision,changeId:null,patch:null,source:'',discarded:true});
   });
  }
+ // Unassigned contributions are immutable, independent of any patch version.
+ const contributionModel=require('./contributions.cjs');
+ const inboxName=id=>{check(typeof id==='string'&&uuid.test(id),'Invalid contribution ID');return 'inbox-'+id+'.json';};
+ function readInbox(id){
+  verifyRoot();const file=path.join(root,inboxName(id)),st=fs.lstatSync(file);
+  check(st.isFile()&&!st.isSymbolicLink()&&st.size<=maxBytes,'Unsafe inbox file');
+  if(process.platform!=='win32')check(st.uid===process.getuid()&&(st.mode&0o077)===0,'Unsafe inbox permissions');
+  const env=JSON.parse(fs.readFileSync(file,'utf8'));
+  check(env&&env.format===1&&typeof env.payload==='string'&&digest(env.payload)===env.sha256,'Inbox integrity failed');
+  const row=JSON.parse(env.payload);contributionModel.validateContributions([row]);
+  check(row.contributionId===id,'Inbox identity mismatch');return row;
+ }
+ function listInbox(){
+  verifyRoot();
+  const ids=fs.readdirSync(root).filter(n=>n.startsWith('inbox-')&&n.endsWith('.json')).map(n=>n.slice(6,-5)).sort();
+  check(ids.length<=100,'Inbox record limit');
+  const rows=ids.map(readInbox);
+  check(rows.reduce((sum,r)=>sum+Buffer.byteLength(r.source,'utf8'),0)<=8*1024*1024,'Inbox size limit');
+  return rows;
+ }
+ function ensureContributionAvailability(rows,exceptDraftId=null){
+  if(!rows?.length)return;
+  const others=listInbox();
+  for(const [id,revs] of inventory())if(id!==exceptDraftId)others.push(...(readRevision(id,revs.at(-1)).contributions||[]));
+  for(const row of rows)check(!others.some(x=>x.contributionId===row.contributionId||x.sourceSha256===row.sourceSha256),'Duplicate contribution in workspace');
+ }
+ function reviewInbox(source){
+  const row=contributionModel.stageContribution([],source)[0];
+  ensureContributionAvailability([row]);
+  const current=listInbox();
+  check(current.length<100&&current.reduce((sum,r)=>sum+Buffer.byteLength(r.source,'utf8'),Buffer.byteLength(row.source,'utf8'))<=8*1024*1024,'Inbox size limit');
+  return row;
+ }
+ function saveInbox(source){
+  return locked(()=>{
+   const row=reviewInbox(source),payload=JSON.stringify(row);
+   const bytes=Buffer.from(JSON.stringify({format:1,sha256:digest(payload),payload})+'\n');
+   const dest=path.join(root,inboxName(row.contributionId)),temp=path.join(root,'.pending-'+crypto.randomUUID());
+   let fd;
+   try{
+    fd=fs.openSync(temp,'wx',0o600);fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;
+    fs.linkSync(temp,dest);syncDirectory();
+   }finally{if(fd!==undefined)fs.closeSync(fd);if(exists(temp))fs.unlinkSync(temp);}
+   return readInbox(row.contributionId);
+  });
+ }
  function append(d){
   validateStored(d);
   const payload=JSON.stringify(d),bytes=Buffer.from(JSON.stringify({format:1,sha256:digest(payload),payload})+'\n');
@@ -191,6 +237,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    check(!list().some(x=>x.id===d.id||compareVersions(x.version,d.version)===0),'Duplicate local draft ID or version');
    if(!d.historicalOrigin)check(!reserved.some(v=>compareVersions(v,d.version)===0),'Version already exists in historical archive');
    else check(reserved.some(v=>v===d.version),'Historical draft requires a matching archive inventory');
+   ensureContributionAvailability(d.contributions,d.id);
    return append(d);
   });
  }
@@ -203,6 +250,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(next[k]===current[k],'Immutable draft field: '+k);
    check(require('node:util').isDeepStrictEqual(next.historicalOrigin,current.historicalOrigin),'Immutable historical origin');
    check(require('node:util').isDeepStrictEqual(next.packageOrigins,current.packageOrigins),'Immutable package provenance');
+   ensureContributionAvailability(next.contributions,id);
    return append(next);
   });
  }
@@ -224,6 +272,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(prior[k]===current[k],'Snapshot identity mismatch');
    check(require('node:util').isDeepStrictEqual(prior.historicalOrigin,current.historicalOrigin),'Snapshot historical origin mismatch');
    check(require('node:util').isDeepStrictEqual(prior.packageOrigins,current.packageOrigins),'Snapshot package provenance mismatch');
+   ensureContributionAvailability(prior.contributions,id);
    prior.draftRevision=expectedRevision+1;
    return append(prior);
   });
@@ -244,7 +293,8 @@ function openWorkspace(location,{reservedVersions=[]}={}){
     for(const revision of revs){readRevision(id,revision);revisions.push({id,revision});}
     for(const generation of scratchNumbers(id)){readScratch(id,generation);scratch.push({id,generation});}
    }
-   const files=[...revisions.map(({id,revision})=>({name:path.basename(filename(id,revision)),id,revision})),...scratch.map(({id,generation})=>({name:scratchName(id,generation),id,generation}))];
+   const inbox=listInbox();
+   const files=[...revisions.map(({id,revision})=>({name:path.basename(filename(id,revision)),id,revision})),...scratch.map(({id,generation})=>({name:scratchName(id,generation),id,generation})),...inbox.map(row=>({name:inboxName(row.contributionId),inboxId:row.contributionId}))];
    // A corrupt or incomplete source fails before destination creation.
    fs.mkdirSync(target,{mode:0o700});directory(target);
    const marker=path.join(target,'.backup-incomplete');
@@ -255,14 +305,15 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    writeNew(marker,'Backup is not complete.\n');
    syncDirectory(target);syncDirectory(parent);
    const manifest={format:1,files:[]};
-   for(const {id,revision,generation,name} of files){
+   for(const {id,revision,generation,name,inboxId} of files){
     const source=path.join(root,name),dest=path.join(target,name);
     const bytes=fs.readFileSync(source);
     // Recheck bytes after reading, not just the earlier inventory.
     const envelope=JSON.parse(bytes.toString('utf8'));
     check(digest(envelope.payload)===envelope.sha256,'Source changed during backup');
     const payload=JSON.parse(envelope.payload);
-    if(generation!==undefined){validateScratch(payload);check(payload.id===id&&payload.generation===generation,'Recovery identity changed during backup');}
+    if(inboxId!==undefined){contributionModel.validateContributions([payload]);check(payload.contributionId===inboxId,'Inbox identity changed during backup');}
+    else if(generation!==undefined){validateScratch(payload);check(payload.id===id&&payload.generation===generation,'Recovery identity changed during backup');}
     else{validateStored(payload);check(payload.id===id&&payload.draftRevision===revision,'Source identity changed during backup');}
     writeNew(dest,bytes);
     const sha256=crypto.createHash('sha256').update(bytes).digest('hex');
@@ -280,6 +331,6 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   verifyRoot();
   return {writeLocked:!!exists(lock),pendingFiles:fs.readdirSync(root).filter(x=>x.startsWith('.pending-')).length};
  }
- return Object.freeze({create,save,list,load,history,readRevision,restore,backupTo,recoveryStatus,getScratch,saveScratch,discardScratch});
+ return Object.freeze({create,save,list,load,history,readRevision,restore,backupTo,recoveryStatus,getScratch,saveScratch,discardScratch,listInbox,reviewInbox,saveInbox});
 }
 module.exports={openWorkspace};
