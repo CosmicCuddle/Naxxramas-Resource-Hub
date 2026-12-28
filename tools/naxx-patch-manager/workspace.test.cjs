@@ -191,3 +191,22 @@ test('restoring earlier revision unassigns without deleting source and conflicti
  assert.equal(store.load(a.id).draftRevision,4);assert.deepEqual(store.listInbox(),[row]);
  assert.equal(store.inboxAssignments()[0].assignment.draftId,b.id);
 });
+
+
+test('unfinished release metadata remains separate, survives restart and backup, and refuses mixed input',t=>{
+ const {parent,root,store}=fixture(t),a=store.create(draft());
+ const metadata={title:'',updateType:'server',classifications:['Gameplay','Maintenance']};
+ const s=store.saveScratch(a.id,0,{baseRevision:0,metadata});
+ assert.deepEqual(s.metadata,metadata);assert.deepEqual(store.load(a.id),a);
+ assert.deepEqual(openWorkspace(root).getScratch(a.id),s);
+ assert.throws(()=>store.saveScratch(a.id,0,{baseRevision:0,metadata}),/conflict/);
+ assert.throws(()=>store.saveScratch(a.id,1,{baseRevision:1,metadata}),/conflict/);
+ for(const invalid of [{...metadata,version:'1.2.3.4.5'},{...metadata,canPublish:true},{...metadata,classifications:['Gameplay','Gameplay']},null]){
+  assert.throws(()=>store.saveScratch(a.id,1,{baseRevision:0,metadata:invalid}),/recovery metadata/i);
+ }
+ assert.throws(()=>store.saveScratch(a.id,1,{baseRevision:0,metadata,source:'Other unfinished text'}),/separate/);
+ const dest=path.join(parent,'metadata-backup');store.backupTo(dest);
+ assert.deepEqual(openWorkspace(dest).getScratch(a.id),s);
+ assert.equal(store.discardScratch(a.id,1).discarded,true);
+ assert.deepEqual(store.load(a.id),a);
+});

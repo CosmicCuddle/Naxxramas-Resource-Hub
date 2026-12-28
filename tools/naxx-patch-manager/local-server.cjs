@@ -181,7 +181,7 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     }
     if(req.method==='GET'&&op==='scratch')return respond(res,200,{scratch:store.getScratch(id)});
     if(req.method==='POST'&&op==='scratch'){
-     const body=await authenticatedBody();strictObject(body,['generation','baseRevision','changeId','patch','source','format']);
+     const body=await authenticatedBody();strictObject(body,['generation','baseRevision','changeId','patch','source','format','metadata']);
      const {generation,...input}=body;
      return respond(res,200,{scratch:store.saveScratch(id,generation,input)});
     }

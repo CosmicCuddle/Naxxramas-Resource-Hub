@@ -115,7 +115,13 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   check(s&&uuid.test(s.id)&&Number.isSafeInteger(s.generation)&&s.generation>=1,'Invalid recovery identity');
   check(Number.isSafeInteger(s.baseRevision)&&s.baseRevision>=0,'Invalid recovery base');
   check(s.format===undefined||['plain-text-markdown','json','csv'].includes(s.format),'Invalid recovery format');
-  if(s.discarded===true){check(s.patch===null&&s.source===''&&s.changeId===null,'Invalid discarded recovery');return;}
+  if(s.discarded===true){check(s.patch===null&&s.source===''&&s.changeId===null&&s.metadata===undefined,'Invalid discarded recovery');return;}
+  if(s.metadata!==undefined){
+   const m=s.metadata,keys=['title','updateType','classifications'];
+   check(m&&typeof m==='object'&&!Array.isArray(m)&&Object.keys(m).length===keys.length&&keys.every(k=>Object.hasOwn(m,k)),'Invalid recovery metadata');
+   check(typeof m.title==='string'&&m.title.length<=200&&typeof m.updateType==='string'&&m.updateType.length<=100&&Array.isArray(m.classifications)&&m.classifications.length<=7&&m.classifications.every(c=>typeof c==='string'&&c.length<=100)&&new Set(m.classifications).size===m.classifications.length,'Invalid recovery metadata fields');
+   check(s.patch===null&&s.changeId===null&&s.source==='','Recovery metadata must be separate from other unfinished input');
+  }
   check(s.discarded===false&&typeof s.source==='string'&&s.source.length<=2000000,'Invalid pasted recovery text');
   if(s.patch===null){check(s.changeId===null,'Invalid recovery change');}
   else{
@@ -150,14 +156,14 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   }finally{if(fd!==undefined)fs.closeSync(fd);if(exists(temp))fs.unlinkSync(temp);}
   return readScratch(s.id,s.generation);
  }
- function saveScratch(id,expectedGeneration,{baseRevision,changeId=null,patch=null,source='',format='plain-text-markdown'}){
+ function saveScratch(id,expectedGeneration,{baseRevision,changeId=null,patch=null,source='',format='plain-text-markdown',metadata}){
   return locked(()=>{
    const d=load(id),prior=getScratch(id);
    check((prior?.generation??0)===expectedGeneration,'Recovery revision conflict');
    check(d.draftRevision===baseRevision,'Draft revision conflict');
    check(patch===null||d.changeIds.includes(changeId),'Recovery change not found');
-   check(patch!==null||source.length>0,'No unfinished input to recover');
-   return appendScratch({id,generation:expectedGeneration+1,baseRevision,changeId,patch,source,format,discarded:false});
+   check(patch!==null||source.length>0||metadata!==undefined,'No unfinished input to recover');
+   return appendScratch({id,generation:expectedGeneration+1,baseRevision,changeId,patch,source,format,discarded:false,...(metadata===undefined?{}:{metadata})});
   });
  }
  function discardScratch(id,expectedGeneration){

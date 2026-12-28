@@ -471,3 +471,17 @@ test('standalone contribution ZIP uses the authenticated inbox review and accept
  const bad=Buffer.from(bytes);bad[60]^=1;assert.equal((await post(cookie,bad)).res.status,400);
  assert.equal(store.listInbox().length,1);
 });
+
+
+test('authenticated metadata recovery allows incomplete fields but never publishes or changes the draft',async t=>{
+ const {request,login,store}=await fixture(t);await login();
+ const {data:a}=await request('/api/create',{version:'1.0.7.0.0',title:'Fixture',entryDate:'2026-12-26'});
+ const before=store.load(a.id),base='/api/draft/'+a.id+'/scratch';
+ const metadata={title:'',updateType:'server',classifications:['Gameplay']};
+ const {res,data}=await request(base,{generation:0,baseRevision:0,metadata});
+ assert.equal(res.status,200);assert.deepEqual(data.scratch.metadata,metadata);
+ assert.equal((await request(base,{generation:1,baseRevision:0,metadata:{...metadata,version:'9.0.0.0.0'}})).res.status,400);
+ assert.deepEqual(store.load(a.id),before);
+ await request('/api/logout',{});
+ assert.equal((await request(base)).res.status,401);
+});

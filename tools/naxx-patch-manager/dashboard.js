@@ -3,24 +3,29 @@ const el=id=>document.getElementById(id);
 let draft=null,selected=null,busy=false,dirty=false,importReview=null,saveTimer=null,autoPaused=false,undoStack=[],redoStack=[],reviewedRevision=null,reviewedScratch=null,scratchTimer=null,scratchOwner=null,scratchPaused=false,metadataOpen=false,metadataDirty=false,templates=[],websitePreviewOpen=false,packageReviewId=null,clientOpen=false,clientDirty=false,mediaOpen=false,contributionOpen=false,contributionReviewId=null,inboxOpen=false,inboxReviewId=null;
 const status=s=>{el('status').textContent=s;};
 const saveState=s=>{el('save-state').textContent=s;};
-function scratchState(message){el('scratch-state').textContent=message;}
+function scratchState(message){el('scratch-state').textContent=message;el('metadata-scratch-state').textContent=message;}
 function cancelScratch(){clearTimeout(scratchTimer);scratchTimer=null;}
+function hasUnfinishedInput(){return dirty||metadataDirty||!!el('import-source').value.length;}
+function currentMetadata(){
+ return {title:el('release-title').value,updateType:el('release-update').value,classifications:[...el('release-classifications').querySelectorAll('input:checked')].map(c=>c.value)};
+}
 function scratchInput(){
- return {baseRevision:draft.draftRevision,changeId:dirty?selected?.id:null,patch:dirty?currentPatch():null,source:el('import-source').value,format:el('import-format').value};
+ return {baseRevision:draft.draftRevision,changeId:dirty?selected?.id:null,patch:dirty?currentPatch():null,source:metadataDirty?'':el('import-source').value,format:el('import-format').value,...(metadataDirty?{metadata:currentMetadata()}:{})};
 }
 function sameScratch(s,input){
- return !!s&&!s.discarded&&s.baseRevision===input.baseRevision&&s.changeId===input.changeId&&JSON.stringify(s.patch)===JSON.stringify(input.patch)&&s.source===input.source&&(s.format??'plain-text-markdown')===input.format;
+ return !!s&&!s.discarded&&s.baseRevision===input.baseRevision&&s.changeId===input.changeId&&JSON.stringify(s.patch)===JSON.stringify(input.patch)&&s.source===input.source&&(s.format??'plain-text-markdown')===input.format&&JSON.stringify(s.metadata)===JSON.stringify(input.metadata);
 }
 function scheduleScratch(){
  cancelScratch();
- if(!draft||(!dirty&&!el('import-source').value.length)||!el('auto-recovery').checked||scratchPaused)return;
+ if(!draft||!hasUnfinishedInput()||!el('auto-recovery').checked||scratchPaused)return;
+ if(metadataDirty)scratchState('Unfinished patch details — recovery pending.');
  scratchTimer=setTimeout(()=>{
   if(busy){scheduleScratch();return;}
   void checkpointScratch();
  },800);
 }
-async function checkpointScratch(){
- if(busy||!draft||scratchPaused||!el('auto-recovery').checked||(!dirty&&!el('import-source').value.length))return;
+async function checkpointScratch(force=false){
+ if(busy||!draft||(!force&&(scratchPaused||!el('auto-recovery').checked))||!hasUnfinishedInput())return;
  cancelScratch();busy=true;
  const id=draft.id,input=scratchInput();
  try{
@@ -32,7 +37,7 @@ async function checkpointScratch(){
   if(!sameScratch(prior,input)){
    const result=await api('/api/draft/'+id+'/scratch',{generation:prior?.generation??0,...input});saved=result.scratch;
   }
-  scratchOwner={id,generation:saved.generation};
+  scratchOwner={id,generation:saved.generation};scratchPaused=false;
   clearScratchReview();scratchState('Unfinished input protected locally.');
   // Typing may continue during the asynchronous checkpoint.
   if(JSON.stringify(scratchInput())!==JSON.stringify(input))scheduleScratch();
@@ -85,7 +90,8 @@ function displayScratch(s){
  reviewedScratch=s;
  const same=s.baseRevision===draft.draftRevision&&(!s.patch||draft.changes.some(c=>c.id===s.changeId));
  el('scratch-summary').textContent='Recovery copy '+s.generation+' · based on revision '+s.baseRevision+(same?'':' · older revision; review and copy text manually.');
- el('scratch-fields').value=s.patch?JSON.stringify(s.patch,null,2):'';
+ el('scratch-fields').value=s.metadata?JSON.stringify(s.metadata,null,2):s.patch?JSON.stringify(s.patch,null,2):'';
+ if(s.metadata)el('scratch-summary').textContent+=' · Patch details';
  el('scratch-source').value=s.source;
  el('scratch-summary').textContent+=' · '+(s.format??'plain-text-markdown');
  el('apply-scratch').disabled=!same;el('scratch-review').hidden=false;
@@ -614,23 +620,27 @@ el('client-form').addEventListener('submit',action(async()=>{
 }));
 el('close-client-files').addEventListener('click',action(async()=>{closeClientFiles();status('Client record closed. Unsaved fields discarded.');}));
 function closeMetadata(){
+ if(metadataOpen)cancelScratch();
  metadataOpen=false;metadataDirty=false;
  el('metadata-panel').hidden=true;el('editor-work').hidden=false;el('open-metadata').hidden=false;
  el('release-title').value='';el('release-update').value='';el('metadata-identity').textContent='';
  for(const c of el('release-classifications').querySelectorAll('input'))c.checked=false;
 }
-el('open-metadata').addEventListener('click',action(async()=>{
- checkSwitch();cancelScratch();cancelSave();
+function openMetadata(fields=draft){
+ cancelScratch();cancelSave();
  metadataOpen=true;metadataDirty=false;
  el('metadata-identity').textContent='Patch '+draft.version+' · '+(draft.historical?draft.historical.dates.join(' / '):draft.entryDate);
- el('release-title').value=draft.title;el('release-update').value=draft.updateType;
- for(const c of el('release-classifications').querySelectorAll('input'))c.checked=draft.classifications.includes(c.value);
+ el('release-title').value=fields.title;el('release-update').value=fields.updateType;
+ for(const c of el('release-classifications').querySelectorAll('input'))c.checked=fields.classifications.includes(c.value);
  el('editor-work').hidden=true;el('metadata-panel').hidden=false;el('open-metadata').hidden=true;
-}));
-el('metadata-form').addEventListener('input',()=>{metadataDirty=true;});
+ scratchState(el('auto-recovery').checked?'Automatic recovery enabled for unfinished details.':'Automatic recovery disabled. Protect details manually if needed.');
+}
+el('open-metadata').addEventListener('click',action(async()=>{checkSwitch();openMetadata();}));
+el('metadata-form').addEventListener('input',()=>{metadataDirty=true;scheduleScratch();});
+el('protect-metadata').addEventListener('click',()=>{if(metadataOpen&&metadataDirty)void checkpointScratch(true);});
 el('metadata-form').addEventListener('submit',action(async()=>{
  if(!metadataOpen)return;
- const patch={title:el('release-title').value,updateType:el('release-update').value,classifications:[...el('release-classifications').querySelectorAll('input:checked')].map(c=>c.value)};
+ const patch=currentMetadata();
  const id=selected?.id,next=await api('/api/draft/'+draft.id+'/release',{revision:draft.draftRevision,patch});
  show(next,id,'mutation');await dashboard();status('Patch details saved privately.');
 }));
@@ -761,6 +771,11 @@ el('apply-scratch').addEventListener('click',action(async()=>{
  if(!s||s.id!==draft.id||s.baseRevision!==draft.draftRevision)throw Error('Recovery copy belongs to an earlier revision.');
  const fresh=await api('/api/draft/'+draft.id+'/scratch');
  if(!fresh.scratch||fresh.scratch.discarded||fresh.scratch.generation!==s.generation)throw Error('Recovery copy changed; review again.');
+ if(s.metadata){
+  // Restore into the editable form only; explicit save remains required.
+  if(![...el('release-update').options].some(o=>o.value===s.metadata.updateType)||s.metadata.classifications.some(v=>![...el('release-classifications').querySelectorAll('input')].some(c=>c.value===v)))throw Error('Recovery classifications need manual review.');
+  openMetadata(s.metadata);metadataDirty=true;scratchOwner={id:draft.id,generation:s.generation};scratchPaused=false;clearScratchReview();scratchState('Recovered patch details retained locally.');status('Recovery returned to patch details. Review and save when ready.');return;
+ }
  if(s.patch){
   if(!draft.changes.some(c=>c.id===s.changeId))throw Error('Recovery change not found.');
   choose(s.changeId);
