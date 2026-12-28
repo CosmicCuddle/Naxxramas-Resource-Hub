@@ -3,6 +3,18 @@
 const assert=require('node:assert/strict');
 const {validateDraft,reviewDraft}=require('./draft-model.cjs');
 const {render}=require('../website-revamp/native-render.cjs');
+const {indexChanges}=require('../website-revamp/change-search.cjs');
+// Index exactly the rendered projection, not withheld edits or private technical evidence.
+function previewSearch(projection,d,releaseId){
+ const data=indexChanges(projection);
+ const targets=new Map(d.changes.map(c=>[d.historicalOrigin?.mappings.find(m=>m.changeId===c.id)?.publicTarget??'draft-change-'+c.id,c]));
+ for(const row of data.changes){
+  if(row.releaseId!==releaseId)continue;
+  const c=targets.get(row.target);
+  if(c){row.category=c.primaryCategoryId;row.updateType=c.updateType;}
+ }
+ return {...data,releases:projection.releases.map(v=>({id:v.releaseId,version:v.version}))};
+}
 function previewDraft(d){
  validateDraft(d);
  const origin=d.historicalOrigin;
@@ -22,7 +34,7 @@ function previewDraft(d){
  const release={releaseId,version:d.version,dates:origin?[...origin.dates]:[d.entryDate],records:[record]};
  const projection={status:'private-draft-preview',canPublish:false,releases:[release]};
  const review=reviewDraft(d);
- return {id:d.id,revision:d.draftRevision,title:d.title,version:d.version,html:render(projection),
+ return {id:d.id,revision:d.draftRevision,title:d.title,version:d.version,html:render(projection),search:previewSearch(projection,d,releaseId),
   readyForPreview:review.readyForPreview,errors:review.errors,
   limitations:origin?['Single-release preview: canonical change targets and original dates retained. Legacy aliases, cross-release references, repaired offsets, and original-text panels are not reconstructed here. Historical source snapshot is unchanged.']:[],
   canPublish:false};
@@ -72,13 +84,14 @@ function previewArchive(d,archive){
   limitations.push('Historical index labels, source order and original-text panels retained. New changes appear in a separate draft record.');
  }
  releases.sort((a,b)=>require('./draft-model.cjs').compareVersions(b.version,a.version));
- const html=render({canPublish:false,releases});
+ const projection={canPublish:false,releases};
+ const html=render(projection);
  // Enforce unique generated IDs and internal link closure server-side as well.
  const ids=[...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]),set=new Set(ids);
  assert.equal(set.size,ids.length,'Duplicate archive target');
  for(const m of html.matchAll(/ href="#([^"]+)"/g))assert.ok(set.has(m[1]),'Missing archive target: '+m[1]);
  const review=reviewDraft(d);
- return {id:d.id,revision:d.draftRevision,title:d.title,version:d.version,scope:'archive',html,releaseCount:releases.length,
+ return {id:d.id,revision:d.draftRevision,title:d.title,version:d.version,scope:'archive',html,releaseCount:releases.length,search:previewSearch(projection,d,origin?.releaseId??'draft-release-'+d.id),
   readyForPreview:review.readyForPreview,errors:review.errors,limitations,canPublish:false};
 }
 module.exports={previewDraft,previewArchive};

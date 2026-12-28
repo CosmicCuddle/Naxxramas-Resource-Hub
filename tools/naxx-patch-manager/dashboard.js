@@ -314,6 +314,15 @@ el('open-website-preview').addEventListener('click',action(async()=>{
  const p=await api('/api/draft/'+draft.id+'/preview',{revision:draft.draftRevision,scope});
  if(p.id!==draft.id||p.revision!==draft.draftRevision||p.canPublish!==false)throw Error('Preview identity mismatch.');
  installPreview(p.html);
+ try{
+  const root=el('resourceGrid').querySelector('#unified-patch-preview');
+  if(!root||!p.search||!Array.isArray(p.search.changes)||!Array.isArray(p.search.releases))throw Error('Preview search unavailable.');
+  for(const item of p.search.changes){
+   const target=validPreviewId(item.target)&&document.getElementById(item.target);
+   if(!target||!root.contains(target))throw Error('Preview search target missing.');
+  }
+  window.naxxPrivatePreviewSearch.mount(root,p.search,window.naxxPrivatePreviewSearch.match);
+ }catch(error){closeWebsitePreview();throw error;}
  el('preview-identity').textContent='Patch '+p.version+' — '+p.title+' · Saved revision '+p.revision+(p.scope==='archive'?' · '+p.releaseCount+' release archive':' · Selected patch');
  el('preview-notices').replaceChildren();
  const state=document.createElement('p');state.textContent=p.readyForPreview?'Draft validation passed. Publication unavailable.':'Draft incomplete — review validation before future publication.';el('preview-notices').append(state);

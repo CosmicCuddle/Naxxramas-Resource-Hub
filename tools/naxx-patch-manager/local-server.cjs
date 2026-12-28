@@ -41,6 +41,13 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
   if(!req.url||req.url.includes('?')||req.url.includes('#'))return respond(res,400,{error:'Unsupported URL'});
   if(req.headers.origin&&req.headers.origin!==origin)return respond(res,403,{error:'Origin refused'});
   if(req.headers['sec-fetch-site']==='cross-site')return respond(res,403,{error:'Cross-site request refused'});
+  // Serve only trusted, source-controlled search functions; no private data in this static script.
+  if(req.method==='GET'&&req.url==='/approved-preview-search.js'){
+   const {mount}=require('../website-revamp/search-controls.cjs');
+   const {matchChanges}=require('../website-revamp/change-search.cjs');
+   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});
+   return res.end("'use strict';window.naxxPrivatePreviewSearch={mount:"+mount.toString()+",match:"+matchChanges.toString()+"};");
+  }
   if(req.method==='GET'&&staticFiles.has(req.url)){
    const [file,type]=staticFiles.get(req.url);
    res.writeHead(200,{'Content-Type':type});return res.end(fs.readFileSync(path.join(__dirname,file)));

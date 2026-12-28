@@ -106,6 +106,23 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  assert.equal(await page.locator('#resourceGrid .unified-change-details[open]').count(),1);
  await page.locator('#resourceGrid [data-patch-expand="true"]').click();
  assert.equal(await page.locator('#resourceGrid .unified-change-details[open]').count(),2);
+ // Native search on the exact private saved projection, including collapsed descriptions.
+ await page.locator('#resourceGrid [data-patch-expand="false"]').click();
+ await page.locator('#patch-query').fill('EXAMPLE text');
+ assert.equal(await page.locator('#patch-count').innerText(),'1 matching changes');
+ assert.ok((await page.locator('#patch-results a').innerText()).includes('Second fixture'));
+ await page.locator('#patch-results a').click();
+ assert.equal(await page.locator('#resourceGrid .unified-change-details[open]').count(),1);
+ assert.equal(await page.evaluate(()=>window.location.hash),'');
+ await page.locator('#patch-query').fill('window.__fixtureExecuted');
+ assert.equal(await page.locator('#patch-count').innerText(),'1 matching changes');
+ assert.equal(await page.evaluate(()=>window.__fixtureExecuted),undefined);
+ await page.locator('#patch-query').fill('no-such-synthetic-fixture-999');
+ assert.equal(await page.locator('#patch-count').innerText(),'0 matching changes');
+ await page.locator('#patch-clear').click();
+ assert.equal(await page.locator('#patch-query').inputValue(),'');
+ assert.equal(await page.locator('#patch-results').isVisible(),false);
+ await page.locator('#resourceGrid [data-patch-expand="true"]').click();
  assert.deepEqual(store.load(metadataDraft.id),beforePreview);
  await capture('02-private-patch-preview',page.locator('#website-preview-panel'));
  await page.locator('#close-website-preview').click();
@@ -115,6 +132,13 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  try{await page.locator('#website-preview-panel').waitFor({state:'visible',timeout:10000});}
  catch{assert.fail('Full archive preview failed: '+await page.locator('#status').textContent());}
  assert.equal(await page.locator('#resourceGrid .unified-release-card').count(),8);
+ assert.equal(await page.locator('#patch-query').inputValue(),'');
+ await page.locator('#patch-query').fill('Wrack');
+ assert.ok(await page.locator('#patch-results a[href="#warlock-wrack"]').count()>0);
+ await page.locator('#patch-scope').selectOption('current');
+ await page.locator('#patch-version').selectOption('historical-1.0.6.8.4');
+ assert.ok(await page.locator('#patch-results a[href="#warlock-wrack"]').count()>0);
+ await page.locator('#patch-clear').click();
  assert.equal(await page.locator('#resourceGrid [id="historical-1.0.6.8.4"]').count(),1);
  await page.locator('#resourceGrid .unified-release-index a[href="#historical-1.0.6.8.4"]').click();
  assert.equal(await page.evaluate(()=>window.location.hash),'');

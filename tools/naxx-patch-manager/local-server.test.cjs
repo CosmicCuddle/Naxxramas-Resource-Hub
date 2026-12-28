@@ -177,6 +177,11 @@ test('private preview uses native rendering without writes or executable importe
  assert.ok(!p.html.includes('<script>'));assert.ok(!p.html.includes('<img'));
  assert.ok(p.html.includes('<h3>Subheading</h3>'));assert.ok(p.html.includes('• Bullet'));
  assert.equal(p.readyForPreview,false);
+ const match=require('../website-revamp/change-search.cjs').matchChanges;
+ const hit=match(p.search,{query:'Subheading Bullet'});
+ assert.equal(hit.length,1);assert.equal(hit[0].target,'draft-change-'+b.changes[0].id);
+ assert.equal(hit[0].title,'<img src=x onerror=fixture>');
+ assert.equal(match(p.search,{query:'nonexistent'}).length,0);
  assert.deepEqual(store.load(a.id),before);
  assert.equal((await request(base+'/preview',{revision:0})).res.status,409);
  const {data:h}=await request('/api/open-history',{releaseId:'historical-1.0.6.8.4',entryDate:'2026-10-09'});
@@ -207,13 +212,16 @@ test('archive preview preserves historical navigation and refuses unsafe offset 
  assert.ok(q.limitations.some(x=>x.includes('offset review')));
  assert.ok(q.html.includes('id="'+repair.id+'"'));
  assert.ok(!q.html.includes('Synthetic unsafe offset replacement'));
+ assert.equal(require('../website-revamp/change-search.cjs').matchChanges(q.search,{query:'Synthetic unsafe offset replacement'}).length,0);
  const {data:single}=await request(base+'/preview',{revision:1,scope:'patch'});
  assert.ok(single.html.includes('Synthetic unsafe offset replacement'));
+ assert.equal(require('../website-revamp/change-search.cjs').matchChanges(single.search,{query:'Synthetic unsafe offset replacement'}).length,1);
  const wrack=original.historicalOrigin.mappings.find(m=>m.publicTarget==='warlock-wrack');
  assert.equal((await request(base+'/edit',{revision:1,changeId:wrack.changeId,patch:{description:'Synthetic consolidated description'}})).res.status,200);
  const before=store.load(a.id);
  const {data:overlay}=await request(base+'/preview',{revision:2,scope:'archive'});
  assert.ok(overlay.html.includes('Synthetic consolidated description'));
+ assert.equal(require('../website-revamp/change-search.cjs').matchChanges(overlay.search,{query:'Synthetic consolidated description'})[0].target,'warlock-wrack');
  assert.ok(overlay.html.includes('Original historical text'));
  assert.deepEqual(store.load(a.id),before);
  assert.equal((await request(base+'/preview',{revision:1,scope:'archive'})).res.status,409);
