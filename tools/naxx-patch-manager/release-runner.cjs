@@ -9,10 +9,10 @@ const {prepareQuietEdit}=require('./quiet-edit-review.cjs');
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 function exists(p){try{return fs.lstatSync(p);}catch(e){if(e.code==='ENOENT')return null;throw e;}}
-function privatePath(p){
+function privatePath(p,{file=false}={}){
  assert.ok(typeof p==='string'&&path.isAbsolute(p)&&path.resolve(p)===p,'Canonical absolute private path required');
  assert.equal(path.join(fs.realpathSync(path.dirname(p)),path.basename(p)),p,'Redirected parent refused');
- for(let cur=p;;cur=path.dirname(cur)){
+ for(let cur=file?path.dirname(p):p;;cur=path.dirname(cur)){
   assert.ok(!exists(path.join(cur,'.git')),'Private runner paths must be outside Git checkouts');
   if(path.dirname(cur)===cur)break;
  }
@@ -22,7 +22,7 @@ function privateMode(s){
  // Windows requires a separately verified private ACL before actual operation.
 }
 function readRequest(file){
- privatePath(file);const st=fs.lstatSync(file);
+ privatePath(file,{file:true});const st=fs.lstatSync(file);
  assert.ok(st.isFile()&&!st.isSymbolicLink()&&st.size<=32*1024*1024,'Unsafe request file');privateMode(st);
  return JSON.parse(fs.readFileSync(file,'utf8'));
 }

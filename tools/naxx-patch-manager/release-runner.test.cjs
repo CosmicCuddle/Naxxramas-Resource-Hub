@@ -43,3 +43,11 @@ test('file-driven edit preparation refuses stale heads and unknown request field
  assert.throws(()=>run(f.file,refused),/Unsupported runner request/);
  assert.equal(f.j.read(genesis).sequence,0);
 });
+
+test('runner rejects a request under a Git checkout without producing output',t=>{
+ const f=fixture(t),repo=path.join(f.p,'checkout'),out=path.join(f.p,'blocked');
+ fs.mkdirSync(repo,{mode:0o700});fs.mkdirSync(path.join(repo,'.git'));
+ f.write({action:'review-new',draft:f.d});
+ const request=path.join(repo,'request.json');fs.copyFileSync(f.file,request);fs.chmodSync(request,0o600);
+ assert.throws(()=>run(request,out),/outside Git/);assert.equal(fs.existsSync(out),false);
+});
