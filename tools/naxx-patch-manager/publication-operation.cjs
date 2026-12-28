@@ -8,6 +8,7 @@ const {prepareCandidate}=require('./publication-review.cjs');
 const {publicationBaseline}=require('./release-history.cjs');
 const {validateLedger}=require('./announcement-policy.cjs');
 const hash=x=>createHash('sha256').update(JSON.stringify(x),'utf8').digest('hex');
+const {destinationPlan,validateDeliveryApproval}=require('./announcement-delivery-plan.cjs');
 async function appendUsing(journal,expectedHead,input,verify){
  const snapshot=journal.read(expectedHead);
  const verified=await verify(structuredClone(input),snapshot.history);
@@ -51,4 +52,26 @@ function appendSynthetic(journal,head,input,fetcher){
 function previewSynthetic(journal,head,fetcher){
  return previewUsing(journal,head,(i,h)=>verifyUsing(i,h,fetcher));
 }
-module.exports={appendVerifiedPublication,previewAnnouncement,appendSynthetic,previewSynthetic};
+async function planUsing(journal,head,destination,verify){
+ const preview=await previewUsing(journal,head,verify);
+ return destinationPlan(preview,destination);
+}
+function planAnnouncement(root,head,destination){
+ return planUsing(openJournal(root),head,destination,verifyLivePublication);
+}
+function planSynthetic(journal,head,destination,fetcher){
+ return planUsing(journal,head,destination,(i,h)=>verifyUsing(i,h,fetcher));
+}
+// Explicit reservation only. This never invokes a Discord transport.
+async function reserveUsing(journal,head,destination,approval,verify){
+ const plan=await planUsing(journal,head,destination,verify);
+ validateDeliveryApproval(plan,approval);
+ const saved=journal.reservePlannedAnnouncement(head,plan,approval);
+ return {head:saved.head,sequence:saved.sequence,key:plan.binding.key,planSha256:plan.planSha256,canAnnounce:false};
+}
+// Deliberately keep reservation in synthetic tests until transport and destination
+// are approved, operational storage is accepted and real delivery is implemented.
+function reserveSynthetic(journal,head,destination,approval,fetcher){
+ return reserveUsing(journal,head,destination,approval,(i,h)=>verifyUsing(i,h,fetcher));
+}
+module.exports={appendVerifiedPublication,previewAnnouncement,appendSynthetic,previewSynthetic,planAnnouncement,planSynthetic,reserveSynthetic};

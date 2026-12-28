@@ -6,6 +6,7 @@ const {publicationBaseline}=require('./release-history.cjs');
 const {prepareCandidate}=require('./publication-review.cjs');
 const {validateLedger,recordOutcome}=require('./announcement-policy.cjs');
 const {LIVE}=require('./archive-publication-review.cjs');
+const {destinationPlan,validateDeliveryApproval}=require('./announcement-delivery-plan.cjs');
 const hash=x=>createHash('sha256').update(JSON.stringify(x),'utf8').digest('hex');
 const hex=(s,n)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
 const note=s=>typeof s==='string'&&s.trim().length>0&&s.length<=1000;
@@ -76,12 +77,18 @@ function openJournal(root){
     assert.ok(history.length<100,'Publication history limit');
     baselineByCommit.set(event.record.receipt.deploymentCommit,history.length);
     history.push(event.record);
-   }else if(event.kind==='claim'){
-    assert.ok(exact(event,['kind','approval','claim']),'Invalid claim event');
+   }else if(event.kind==='claim'||event.kind==='planned-claim'){
+    const planned=event.kind==='planned-claim';
+    assert.ok(exact(event,planned?['kind','approval','claim','plan','deliveryApproval']:['kind','approval','claim']),'Invalid claim event');
     const claim=event.claim,idx=baselineByCommit.get(claim.deploymentCommit),record=history[idx];
     assert.ok(idx===history.length-1&&record?.operation==='first-publication','Only latest first publication may be reserved');
     const expected=makeClaim(record,history.slice(0,idx),event.approval);
     assert.deepEqual(claim,expected,'Announcement claim does not match publication');
+    if(planned){
+     validateDeliveryApproval(event.plan,event.deliveryApproval);
+     assertPlanClaim(event.plan,e.previous,claim,record);
+     assert.equal(event.approval.ownerReference,event.deliveryApproval.ownerReference);
+    }
     ledger.push(claim);validateLedger(ledger);
    }else{
     assert.ok(exact(event,['kind','key','outcome','reference'])&&event.kind==='outcome','Invalid journal event');
@@ -99,6 +106,15 @@ function openJournal(root){
   assert.equal(candidate.candidateSha256,record.review.candidateSha256,'Publication review changed');
   const {releaseId,version}=candidate.publicContent;
   return {kind:'claimed',key:hash({version,releaseId}),version,releaseId,candidateSha256:candidate.candidateSha256,contentSha256:candidate.binding.contentSha256,deploymentCommit:record.receipt.deploymentCommit,deploymentReference:record.receipt.reference,approvalReference:approval.ownerReference};
+ }
+ function assertPlanClaim(plan,head,claim,record){
+  const b=plan.preview.binding;
+  assert.equal(b.journalHead,head,'Plan head changed');
+  assert.equal(b.manifestSha256,record.receipt.manifestSha256);
+  assert.equal(b.deploymentCommit,claim.deploymentCommit);
+  assert.equal(b.key,claim.key);
+  assert.equal(b.version,claim.version);
+  assert.equal(b.releaseId,claim.releaseId);
  }
  function append(expectedHead,makeEvent){
   directory(root);
@@ -129,6 +145,16 @@ function openJournal(root){
    validateLedger([...s.ledger,claim]);return {kind:'claim',approval,claim};
   });
  }
+ function reservePlannedAnnouncement(expectedHead,plan,deliveryApproval){
+  return append(expectedHead,s=>{
+   validateDeliveryApproval(plan,deliveryApproval);
+   const record=s.history.at(-1),approval={manifestSha256:plan.binding.manifestSha256,deploymentCommit:plan.binding.deploymentCommit,ownerReference:deliveryApproval.ownerReference,confirmed:true};
+   const claim=makeClaim(record,s.history.slice(0,-1),approval);
+   assertPlanClaim(plan,expectedHead,claim,record);
+   validateLedger([...s.ledger,claim]);
+   return {kind:'planned-claim',approval,claim,plan,deliveryApproval};
+  });
+ }
  function finishAnnouncement(expectedHead,key,outcome,reference){
   return append(expectedHead,s=>{
    recordOutcome(s.ledger,key,outcome,reference);return {kind:'outcome',key,outcome,reference};
@@ -136,6 +162,6 @@ function openJournal(root){
  }
  // Inspection is read-only and explicitly not proof that a restored journal is
  // complete. Mutations require an externally retained expected head.
- return {inspect:()=>scan(),read,appendPublication,reserveAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
+ return {inspect:()=>scan(),read,appendPublication,reserveAnnouncement,reservePlannedAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
 }
 module.exports={createJournal,openJournal,genesis};

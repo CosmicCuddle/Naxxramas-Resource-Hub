@@ -89,3 +89,36 @@ test('operational composition refuses failed verification and stale journal head
  await assert.rejects(previewSynthetic(journal,result.head,transport(f,{fail:'live'}).fetcher),/Live website asset mismatch/);
  assert.equal(journal.read(result.head).ledger.length,0);
 });
+
+
+const {planSynthetic,reserveSynthetic}=require('./publication-operation.cjs');
+test('delivery plan binds exact message and destination, persists reservation before simulated outcome',async t=>{
+ const f=fixture(),{root,journal}=journalFixture(t),result=await appendSynthetic(journal,genesis,f.input,transport(f).fetcher);
+ const destination={guildId:'123456789012345678',channelId:'123456789012345679'};
+ const plan=await planSynthetic(journal,result.head,destination,transport(f).fetcher);
+ assert.deepEqual(plan.binding.destination,destination);
+ assert.equal(plan.canAnnounce,false);assert.equal(journal.read(result.head).ledger.length,0);
+ const approval={planSha256:plan.planSha256,ownerReference:'Synthetic delivery plan approval',confirmed:true};
+ const other={...destination,channelId:'123456789012345680'};
+ await assert.rejects(reserveSynthetic(journal,result.head,other,approval,transport(f).fetcher),/Exact destination/);
+ await assert.rejects(reserveSynthetic(journal,result.head,destination,{...approval,confirmed:false},transport(f).fetcher),/Exact destination/);
+ assert.equal(journal.read(result.head).sequence,1);
+ const reserved=await reserveSynthetic(journal,result.head,destination,approval,transport(f).fetcher);
+ const reopened=openJournal(root),state=reopened.read(reserved.head);
+ assert.equal(state.lastKind,'planned-claim');assert.equal(state.ledger[0].key,reserved.key);assert.equal(reserved.canAnnounce,false);
+ const stored=JSON.parse(fs.readFileSync(path.join(root,'000002.json'),'utf8'));
+ assert.deepEqual(stored.event.plan,plan);
+ assert.deepEqual(stored.event.deliveryApproval,approval);
+ const uncertain=reopened.finishAnnouncement(reserved.head,reserved.key,'uncertain','Synthetic transport interruption');
+ await assert.rejects(planSynthetic(reopened,uncertain.head,destination,transport(f).fetcher),/already reserved/);
+});
+test('delivery plan refuses unsafe destination fields, stale live state and altered payload',async t=>{
+ const f=fixture(),{journal}=journalFixture(t),result=await appendSynthetic(journal,genesis,f.input,transport(f).fetcher);
+ const destination={guildId:'123456789012345678',channelId:'123456789012345679'};
+ await assert.rejects(planSynthetic(journal,result.head,{...destination,token:'synthetic'},transport(f).fetcher),/guild\/channel/);
+ const plan=await planSynthetic(journal,result.head,destination,transport(f).fetcher),approval={planSha256:plan.planSha256,ownerReference:'Synthetic approval',confirmed:true};
+ await assert.rejects(reserveSynthetic(journal,result.head,destination,approval,transport(f,{fail:'live'}).fetcher),/Live website asset mismatch/);
+ const altered=structuredClone(plan);altered.preview.payload.content+=' @everyone';
+ assert.throws(()=>journal.reservePlannedAnnouncement(result.head,altered,approval));
+ assert.equal(journal.read(result.head).ledger.length,0);
+});
