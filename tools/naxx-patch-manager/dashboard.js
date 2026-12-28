@@ -322,6 +322,9 @@ el('open-website-preview').addEventListener('click',action(async()=>{
    if(!target||!root.contains(target))throw Error('Preview search target missing.');
   }
   window.naxxPrivatePreviewSearch.mount(root,p.search,window.naxxPrivatePreviewSearch.match);
+  // Text input already refreshes on input. Its blur/change must not rebuild the
+  // clicked result between pointer-down and click. Keep select change handlers.
+  root.querySelector('#patch-query').addEventListener('change',event=>event.stopPropagation());
  }catch(error){closeWebsitePreview();throw error;}
  el('preview-identity').textContent='Patch '+p.version+' — '+p.title+' · Saved revision '+p.revision+(p.scope==='archive'?' · '+p.releaseCount+' release archive':' · Selected patch');
  el('preview-notices').replaceChildren();
