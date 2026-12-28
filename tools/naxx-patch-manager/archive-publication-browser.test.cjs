@@ -109,8 +109,15 @@ test('native accepted website displays and searches a reviewed synthetic first r
     assert.equal(await page.locator('#unified-patch-preview').count(),1);
     for(const f of result.files)assert.ok(served.has(f.path),'Candidate asset not served');
     for(const file of ['patches/content.html','patches/update-1.0.6.8.4.json','site-content.html']){
-     const bytes=await page.evaluate(async url=>Array.from(new Uint8Array(await (await fetch(url)).arrayBuffer())),origin+prefix+file);
-     assert.equal(digest(Buffer.from(bytes)),digest(pinned(file)),'Original source bytes changed');
+     // Hash the actual full HTTP response inside Chromium. Transfer only the
+     // 32-byte digest, not millions of individual JS numbers over Playwright.
+     const actual=await page.evaluate(async url=>{
+      const response=await fetch(url,{cache:'no-store'});
+      if(!response.ok)throw Error('Raw source unavailable');
+      const hash=await crypto.subtle.digest('SHA-256',await response.arrayBuffer());
+      return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+     },origin+prefix+file);
+     assert.equal(actual,digest(pinned(file)),'Original source bytes changed');
     }
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
     console.log(JSON.stringify({width,syntheticRelease:true,archiveSearch:true,globalSearch:true,legacyNavigation:true,rawSourcesUnchanged:true}));
