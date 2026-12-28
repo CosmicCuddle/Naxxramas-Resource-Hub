@@ -36,10 +36,8 @@ function readLiveAsset(file){
  assert.ok(paths.includes(file));
  return cp.execFileSync('git',['show',LIVE+':'+file],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8',maxBuffer:32*1024*1024});
 }
-function prepareArchiveReview(d,approval){
+function acceptedArchive(){
  const archive=loadArchive(),original=archive.approved;
- const baseline={sourceCommit:LIVE,publishedVersions:original.releases.map(r=>r.version)};
- const reviewed=verifyReview(d,baseline,approval),candidate=prepareCandidate(d,baseline);
  const originals=paths.map(readLiveAsset);
  const preview=splitPayload(originals[0],'const inputs=','; if(typeof __naxxPatchSearchData');
  const presentation=splitPayload(originals[1],'}),archive=',';const injectGlobalSearch=');
@@ -47,6 +45,12 @@ function prepareArchiveReview(d,approval){
  // or overwrite historical records if the pinned deployed assets disagree.
  assert.deepEqual(preview.value,{html:render(original)},'Accepted preview differs from audited archive');
  assert.deepEqual(presentation.value,normalized(indexDisplay(original)),'Accepted search differs from audited archive');
+ return {archive,original,originals,preview,presentation};
+}
+function prepareArchiveReview(d,approval){
+ const {original,originals,preview,presentation}=acceptedArchive();
+ const baseline={sourceCommit:LIVE,publishedVersions:original.releases.map(r=>r.version)};
+ const reviewed=verifyReview(d,baseline,approval),candidate=prepareCandidate(d,baseline);
  const p=candidate.publicContent,sections=p.changes.map(c=>({id:c.id,heading:c.title,text:c.description}));
  const release={releaseId:p.releaseId,version:p.version,dates:[p.entryDate],records:[{id:'draft-record-'+d.id,indexId:'draft-index-'+d.id,title:p.title,section:null,sections,index:sections.map(c=>({label:c.heading,displayTarget:c.id})),aliases:[],reviewDestinations:[],downloads:[]}]};
  const projection={canPublish:false,releases:[release,...structuredClone(original.releases)]};
@@ -74,4 +78,4 @@ function prepareArchiveReview(d,approval){
  const manifest={sourceCommit:LIVE,reviewedCandidateSha256:reviewed.candidateSha256,releaseId:p.releaseId,version:p.version,historicalReleaseCount:original.releases.length,historicalAnchorCount:oldIds.size,wrapperChanges:['preview.js: separate text input from select change to preserve search result clicks'],files:files.map(({text,...entry})=>entry)};
  return {manifest,manifestSha256:sha(JSON.stringify(manifest)),files,canPublish:false,canAnnounce:false};
 }
-module.exports={prepareArchiveReview,splitPayload,repairSearchHandlers,LIVE};
+module.exports={prepareArchiveReview,acceptedArchive,splitPayload,replacePayload,repairSearchHandlers,anchors,LIVE};

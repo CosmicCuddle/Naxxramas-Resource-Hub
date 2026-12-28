@@ -226,4 +226,4 @@ function reviewDraft(d){
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};
 }
-module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,stageContribution,recordContributionReview,authorizeContribution,integrateContribution,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
+module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,stageContribution,recordContributionReview,authorizeContribution,integrateContribution,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,unresolvedTemplatePrompts,compareVersions,incrementVersion};
