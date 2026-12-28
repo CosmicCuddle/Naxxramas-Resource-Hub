@@ -122,3 +122,96 @@ test('delivery plan refuses unsafe destination fields, stale live state and alte
  assert.throws(()=>journal.reservePlannedAnnouncement(result.head,altered,approval));
  assert.equal(journal.read(result.head).ledger.length,0);
 });
+
+
+const {materializeSnapshot}=require('./publication-journal.cjs');
+const {run}=require('./release-runner.cjs');
+const {prepareCurrentEdit}=require('./release-history.cjs');
+test('complete synthetic release rehearsal: runner, verified receipt, Git persistence, recovery and quiet edit',async t=>{
+ const f=fixture(),{root,journal}=journalFixture(t),parent=path.dirname(root);
+ const req=path.join(parent,'request.json');
+ const prepare=(j,head,request,name)=>{
+  fs.writeFileSync(req,JSON.stringify({journalRoot:j,expectedHead:head,...request}),{mode:0o600});
+  const dir=path.join(parent,name),summary=run(req,dir);
+  return {summary,dir};
+ };
+ const review=prepare(root,genesis,{action:'review-new',draft:f.input.draft},'review');
+ assert.equal(review.summary.candidateSha256,f.input.review.candidateSha256);
+ const prepared=prepare(root,genesis,{action:'prepare',operation:'first-publication',draft:f.input.draft,review:f.input.review},'candidate');
+ assert.equal(prepared.summary.manifestSha256,f.result.manifestSha256);
+ for(const asset of f.result.files)assert.ok(fs.readFileSync(path.join(prepared.dir,path.basename(asset.path))).equals(Buffer.from(asset.text)));
+ const publication=await appendSynthetic(journal,genesis,f.input,transport(f).fetcher);
+ const destination={guildId:'123456789012345678',channelId:'123456789012345679'};
+ const plan=await planSynthetic(journal,publication.head,destination,transport(f).fetcher);
+ const approval={planSha256:plan.planSha256,ownerReference:'Synthetic rehearsal only',confirmed:true};
+ const reservation=await reserveSynthetic(journal,publication.head,destination,approval,transport(f).fetcher);
+ const finished=journal.finishAnnouncement(reservation.head,reservation.key,'uncertain','Synthetic interruption; no actual send');
+ const snapshot=journal.exportSnapshot(finished.head);
+ // Rehearse real Git object storage locally; no remote GitHub credentials or
+ // network. Two writers share a disposable bare repo and an original ref.
+ const bare=path.join(parent,'bare.git'),writer=path.join(parent,'writer'),stale=path.join(parent,'stale'),reader=path.join(parent,'reader');
+ const git=(cwd,args)=>cp.execFileSync('git',['-C',cwd,...args],{encoding:'utf8',maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']});
+ git(parent,['init','--bare',bare]);git(parent,['init','-b','records',writer]);
+ const config=w=>{git(w,['config','user.name','Synthetic rehearsal']);git(w,['config','user.email','synthetic@example.invalid']);git(w,['config','core.autocrlf','false']);git(w,['config','commit.gpgsign','false']);};
+ config(writer);
+ fs.writeFileSync(path.join(writer,'README.md'),'Synthetic private storage rehearsal\n');
+ git(writer,['add','README.md']);git(writer,['commit','-m','Synthetic base']);
+ git(writer,['remote','add','origin',bare]);git(writer,['push','origin','records']);
+ const old=git(writer,['rev-parse','HEAD']).trim();
+ git(parent,['clone','-b','records',bare,stale]);config(stale);
+ const folder=path.join(writer,'journal');fs.mkdirSync(folder);
+ fs.writeFileSync(path.join(folder,'manifest.json'),JSON.stringify({manifest:snapshot.manifest,manifestSha256:snapshot.manifestSha256})+'\n');
+ for(const file of snapshot.files)fs.writeFileSync(path.join(folder,file.name),file.text,'utf8');
+ git(writer,['add','journal']);git(writer,['commit','-m','Synthetic full journal snapshot']);
+ assert.equal(git(writer,['rev-parse','HEAD^']).trim(),old);
+ git(writer,['push','origin','records']);
+ const accepted=git(writer,['rev-parse','HEAD']).trim();
+ fs.writeFileSync(path.join(stale,'competing.txt'),'Synthetic competing writer\n');
+ git(stale,['add','competing.txt']);git(stale,['commit','-m','Synthetic stale sibling']);
+ assert.throws(()=>git(stale,['push','origin','records']));
+ assert.equal(git(bare,['rev-parse','refs/heads/records']).trim(),accepted);
+ git(parent,['clone','-b','records',bare,reader]);
+ assert.equal(git(reader,['rev-parse','HEAD']).trim(),accepted);
+ const meta=JSON.parse(git(reader,['show',accepted+':journal/manifest.json']));
+ const downloaded={...meta,files:meta.manifest.files.map(x=>({name:x.name,text:git(reader,['show',accepted+':journal/'+x.name])}))};
+ assert.deepEqual(downloaded,snapshot);
+ const restored=path.join(parent,'restored');
+ materializeSnapshot(downloaded,finished.head,snapshot.manifestSha256,restored);
+ const recovered=openJournal(restored);
+ assert.deepEqual(recovered.read(finished.head),finished);
+ await assert.rejects(planSynthetic(recovered,finished.head,destination,transport(f).fetcher),/already reserved/);
+ // Use restored history to prepare a later quiet correction of the NEW release.
+ const releaseId='draft-release-'+f.input.draft.id;
+ const targetOutput=prepare(restored,finished.head,{action:'list-targets',releaseId},'targets');
+ const targetList=JSON.parse(fs.readFileSync(path.join(targetOutput.dir,'targets.json'),'utf8'));
+ const target=targetList.targets.find(x=>x.editable&&x.description==='Synthetic public body');
+ assert.ok(target,'Current published target must be editable');
+ const edit={sourceCommit:f.input.deploymentCommit,releaseId,editId:'12345678-1234-4234-8234-123456789abc',corrections:[{target:target.target,previousSha256:target.descriptionSha256,description:'Synthetic corrected body'}],additions:[]};
+ const quiet=prepare(restored,finished.head,{action:'prepare',operation:'edit',draft:edit,review:null},'quiet');
+ const candidate=prepareCurrentEdit(edit,finished.history);
+ assert.equal(quiet.summary.manifestSha256,candidate.manifestSha256);assert.equal(candidate.manifest.announcement,'suppressed-edit');
+ const editInput={operation:'edit',draft:edit,review:null,assetApproval:{manifestSha256:candidate.manifestSha256,ownerReference:'Synthetic edit review',confirmed:true},deploymentCommit:'c'.repeat(40),reference:'Synthetic quiet verification'};
+ const editFetch=async(url,options)=>{
+  assert.equal(options.method,'GET');
+  if(url===API+'/git/ref/heads/main')return Response.json({ref:'refs/heads/main',object:{type:'commit',sha:editInput.deploymentCommit}});
+  if(url===API+'/commits/'+editInput.deploymentCommit)return Response.json({sha:editInput.deploymentCommit,parents:[{sha:f.input.deploymentCommit}],files:candidate.files.map(x=>({filename:x.path,status:'modified'}))});
+  for(const asset of candidate.files){
+   if(url===RAW+f.input.deploymentCommit+'/'+asset.path)return new Response(f.result.files.find(x=>x.path===asset.path).text);
+   if(url===RAW+editInput.deploymentCommit+'/'+asset.path||url.startsWith(SITE+asset.path+'?naxx-verify='))return new Response(asset.text);
+  }
+  throw Error('Unexpected synthetic network destination');
+ };
+ const edited=await appendSynthetic(recovered,finished.head,editInput,editFetch);
+ const final=recovered.read(edited.head);
+ assert.equal(final.history.length,2);assert.deepEqual(final.ledger,finished.ledger);
+ assert.deepEqual(final.baseline.publishedVersions,finished.baseline.publishedVersions);
+ await assert.rejects(previewSynthetic(recovered,edited.head,editFetch),/Only latest first publication/);
+ // This fixture is built entirely from hard-coded synthetic test data. Emit
+ // a bounded synthetic-only exchange record for the separate private remote
+ // storage rehearsal; never log input from production or an external draft.
+ if(process.platform!=='win32'){
+  const transfer=JSON.stringify({synthetic:true,snapshot:recovered.exportSnapshot(edited.head)});
+  assert.ok(Buffer.byteLength(transfer)<65536);
+  console.log('NAXX_SYNTHETIC_JOURNAL_EXCHANGE '+Buffer.from(transfer).toString('base64'));
+ }
+});
