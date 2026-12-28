@@ -136,6 +136,13 @@ test('actual local dashboard: login, import review, classification, reopen, lock
  await page.locator('#patch-query').fill('Wrack');
  assert.ok(await page.locator('#patch-results a[href="#warlock-wrack"]').count()>0);
  await page.locator('#patch-scope').selectOption('current');
+ // The version selector is inside a native collapsed disclosure; open it as a user would.
+ await page.locator('.unified-advanced-search > summary').click();
+ await page.locator('#patch-version').waitFor({state:'visible'});
+ await page.locator('#patch-version').selectOption('historical-1.0.6.8.4');
+ assert.ok(await page.locator('#patch-results a[href="#warlock-wrack"]').count()>0);
+ await page.locator('#patch-version').selectOption('draft-release-'+metadataDraft.id);
+ assert.equal(await page.locator('#patch-count').innerText(),'0 matching changes');
  await page.locator('#patch-version').selectOption('historical-1.0.6.8.4');
  assert.ok(await page.locator('#patch-results a[href="#warlock-wrack"]').count()>0);
  await page.locator('#patch-clear').click();
