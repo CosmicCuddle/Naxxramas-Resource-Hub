@@ -91,3 +91,34 @@ test('a no-player-facing contribution integrates evidence without inventing a ch
  assert.deepEqual(i.changes,[]);assert.deepEqual(i.contributionIntegrations[0].changeIds,[]);
  assert.deepEqual(i.contributions,d.contributions);assert.equal(i.canPublish,false);
 });
+
+test('standalone contribution ZIP round-trips exact source, separates public and technical notes, refuses alterations',()=>{
+ const {exportContributionPackage,inspectContributionPackage}=require('./contribution-package.cjs');
+ const {readZip}=require('./private-package.cjs'),{zipStored}=require('./zip-writer.cjs');
+ const names=['contribution.json','changes.json','PLAYER-PATCH-NOTES.md','TECHNICAL-SUMMARY.md','dependencies.json','testing-evidence.json','decision-references.json','manifest.json'];
+ const source=JSON.stringify(contribution(),null,2)+'\n',bytes=exportContributionPackage(source),p=inspectContributionPackage(bytes);
+ assert.deepEqual(bytes,exportContributionPackage(source));assert.equal(p.source,source);assert.equal(p.canPublish,false);
+ assert.equal(p.sourceSha256,parseContribution(source).sourceSha256);
+ const files=readZip(bytes,names,()=>false,0);
+ assert.ok(files.get('PLAYER-PATCH-NOTES.md').toString().includes('# Synthetic proposal'));
+ assert.ok(!files.get('PLAYER-PATCH-NOTES.md').toString().includes('Synthetic technical notes'));
+ assert.equal(files.get('TECHNICAL-SUMMARY.md').toString(),'Synthetic technical notes\n');
+ files.set('PLAYER-PATCH-NOTES.md',Buffer.from('Different public notes'));
+ assert.throws(()=>inspectContributionPackage(zipStored(files,names)),/companion or manifest mismatch/);
+ files.set('media/test.png',Buffer.from('fixture'));
+ assert.throws(()=>inspectContributionPackage(zipStored(files,names)),/directory/);
+ assert.throws(()=>inspectContributionPackage(exportSavedRevision(draft()).zip),/path/);
+ const bad=Buffer.from(bytes);bad[60]^=1;assert.throws(()=>inspectContributionPackage(bad));
+});
+test('standalone packer preserves source and refuses existing output',t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+ const parent=fs.mkdtempSync(path.join(os.tmpdir(),'naxx-contribution-pack-'));
+ t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));
+ const src=path.join(parent,'source.json'),dest=path.join(parent,'review.zip'),source=JSON.stringify(contribution(),null,2)+'\n';
+ fs.writeFileSync(src,source);
+ const run=()=>spawnSync(process.execPath,[path.join(__dirname,'pack-contribution.cjs'),src,dest],{encoding:'utf8'});
+ assert.equal(run().status,0);
+ const before=fs.readFileSync(dest);
+ assert.equal(require('./contribution-package.cjs').inspectContributionPackage(before).source,source);
+ assert.equal(run().status,1);assert.deepEqual(fs.readFileSync(dest),before);assert.equal(fs.readFileSync(src,'utf8'),source);
+});

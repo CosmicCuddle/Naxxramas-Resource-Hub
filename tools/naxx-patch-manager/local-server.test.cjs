@@ -439,3 +439,27 @@ test('owner authorization and integration require local authentication, exact re
  assert.equal((await request(base+'/contribution-integrate',{revision:4,integration})).res.status,409);
  assert.equal((await request('/api/publish',{})).res.status,404);
 });
+
+test('standalone contribution ZIP uses the authenticated inbox review and acceptance boundary',async t=>{
+ const {app,request,login,store}=await fixture(t);
+ const source=JSON.stringify(require('./contribution-fixture.cjs').contribution(),null,2)+'\n';
+ const bytes=require('./contribution-package.cjs').exportContributionPackage(source);
+ const post=async(cookie,body=bytes,origin=app.origin)=>{
+  const res=await fetch(app.origin+'/api/inbox-package-review',{method:'POST',headers:{Origin:origin,'Content-Type':'application/zip','X-NAXX-Local':'1',...(cookie?{Cookie:cookie}:{})},body});
+  return {res,data:await res.json()};
+ };
+ assert.equal((await post('')).res.status,401);
+ const cookie=(await login()).headers.get('set-cookie').split(';')[0];
+ assert.equal((await post(cookie,bytes,'https://example.invalid')).res.status,403);
+ const {res,data:p}=await post(cookie);
+ assert.equal(res.status,200);assert.equal(p.canPublish,false);assert.equal(store.listInbox().length,0);
+ assert.equal(p.archiveSha256,require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
+ await request('/api/inbox-cancel',{});
+ assert.equal((await request('/api/inbox-accept',{reviewId:p.reviewId})).res.status,400);
+ const {data:q}=await post(cookie);
+ assert.equal((await request('/api/inbox-accept',{reviewId:q.reviewId})).res.status,201);
+ assert.equal(store.listInbox()[0].source,source);assert.deepEqual(store.list(),[]);
+ assert.equal((await post(cookie)).res.status,409);
+ const bad=Buffer.from(bytes);bad[60]^=1;assert.equal((await post(cookie,bad)).res.status,400);
+ assert.equal(store.listInbox().length,1);
+});

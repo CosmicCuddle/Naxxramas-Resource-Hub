@@ -270,6 +270,13 @@ test('private ZIP review and import in browser is explicit and refuses duplicate
  await page.locator('#inbox-source').fill(inboxSource);
  await page.locator('#review-inbox').click();
  await page.locator('#inbox-review').waitFor({state:'visible'});
+ assert.equal(store.listInbox().length,0);
+ await page.locator('#inbox-source').fill('');
+ assert.equal(await page.locator('#inbox-review').isVisible(),false);
+ const inboxZip=require('./contribution-package.cjs').exportContributionPackage(inboxSource);
+ await page.locator('#inbox-file').setInputFiles({name:'contribution.zip',mimeType:'application/zip',buffer:inboxZip});
+ await page.locator('#review-inbox').click();
+ await page.locator('#inbox-review').waitFor({state:'visible'});
  assert.equal(store.listInbox().length,0);assert.equal(store.list().length,0);
  await page.locator('#accept-inbox').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Contribution saved in private inbox'));

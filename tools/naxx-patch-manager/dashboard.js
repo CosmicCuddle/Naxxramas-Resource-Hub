@@ -57,7 +57,7 @@ function scheduleSave(){
   void runSave(true);
  },1200);
 }
-window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||(inboxOpen&&el('inbox-source').value.trim())||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||(inboxOpen&&(el('inbox-source').value.trim()||el('inbox-file').files.length))||el('import-source').value.trim()){e.preventDefault();e.returnValue='';}});
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;busy=true;
  const controls=[...document.querySelectorAll('input,textarea,select')],states=controls.map(x=>x.disabled);
  controls.forEach(x=>x.disabled=true);
@@ -105,7 +105,7 @@ async function api(url,body){
  const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-NAXX-Local':'1'},body:JSON.stringify(body)};
  const res=await fetch(url,options),data=await res.json();
  if(!res.ok){if(res.status===401&&url!=='/api/login'){
- const hadUnsaved=dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||(inboxOpen&&el('inbox-source').value.trim())||!!el('import-source').value.trim();
+ const hadUnsaved=dirty||metadataDirty||clientDirty||mediaOpen||contributionOpen||(inboxOpen&&(el('inbox-source').value.trim()||el('inbox-file').files.length))||!!el('import-source').value.trim();
  lockView();throw Error(hadUnsaved?'Session expired. Saved revisions retained; unsaved input was not saved. Restart local manager.':'Session expired. Saved drafts retained. Restart local manager.');
  }throw Error(data.error||'Request failed');}
  return data;
@@ -327,7 +327,7 @@ function clearInboxReview(){
  inboxReviewId=null;el('inbox-review').hidden=true;el('inbox-digest').textContent='';el('inbox-content').textContent='';
 }
 function closeInbox(){
- inboxOpen=false;clearInboxReview();el('inbox-source').value='';el('inbox-list').replaceChildren();el('inbox-panel').hidden=true;
+ inboxOpen=false;clearInboxReview();el('inbox-source').value='';el('inbox-file').value='';el('inbox-list').replaceChildren();el('inbox-panel').hidden=true;
 }
 async function refreshInbox(){
  const data=await api('/api/inbox');el('inbox-list').replaceChildren();
@@ -345,7 +345,7 @@ async function refreshInbox(){
    }
    label.append(select);detail.append(label);
    button(detail,'Assign pending contribution',async()=>{
-    if(!inboxOpen||el('inbox-source').value.trim())throw Error('Save or discard the unsaved submission before assigning.');
+    if(!inboxOpen||el('inbox-source').value.trim()||el('inbox-file').files.length)throw Error('Save or discard the unsaved submission before assigning.');
     const target=data.drafts.find(d=>d.id===select.value);
     if(!target)throw Error('Choose the destination patch first.');
     const saved=await api('/api/inbox-assign',{contributionId:row.contribution.contributionId,sourceSha256:row.sourceSha256,draftId:target.id,revision:target.draftRevision});
@@ -361,19 +361,28 @@ el('open-inbox').addEventListener('click',action(async()=>{
  checkSwitch();cancelSave();cancelScratch();await refreshInbox();inboxOpen=true;el('inbox-panel').hidden=false;
 }));
 el('inbox-source').addEventListener('input',clearInboxReview);
+el('inbox-file').addEventListener('change',clearInboxReview);
 el('review-inbox').addEventListener('click',action(async()=>{
  if(!inboxOpen)return;
  clearInboxReview();
- const p=await api('/api/inbox-review',{source:el('inbox-source').value});
+ const file=el('inbox-file').files[0],source=el('inbox-source').value;
+ if(file&&source.trim())throw Error('Choose JSON or ZIP, not both.');
+ let p;
+ if(file){
+  if(!file.name.toLowerCase().endsWith('.zip')||file.size===0||file.size>8*1024*1024)throw Error('Choose a compatible contribution ZIP up to 8 MiB.');
+  const res=await fetch('/api/inbox-package-review',{method:'POST',headers:{'Content-Type':'application/zip','X-NAXX-Local':'1'},body:file});
+  p=await res.json();
+  if(!res.ok){if(res.status===401)lockView();throw Error(p.error||'Contribution package refused.');}
+ }else p=await api('/api/inbox-review',{source});
  if(p.canPublish!==false)throw Error('Unexpected inbox review boundary.');
- inboxReviewId=p.reviewId;el('inbox-digest').textContent='SHA256: '+p.sourceSha256;
+ inboxReviewId=p.reviewId;el('inbox-digest').textContent='Source SHA256: '+p.sourceSha256+(p.archiveSha256?' · Package SHA256: '+p.archiveSha256:'');
  el('inbox-content').textContent=JSON.stringify(p.contribution,null,2);el('inbox-review').hidden=false;
  status('Unassigned submission reviewed. Nothing saved.');
 }));
 el('accept-inbox').addEventListener('click',action(async()=>{
  if(!inboxOpen||!inboxReviewId)throw Error('Review the submission first.');
  const reviewId=inboxReviewId;clearInboxReview();
- await api('/api/inbox-accept',{reviewId});el('inbox-source').value='';await refreshInbox();
+ await api('/api/inbox-accept',{reviewId});el('inbox-source').value='';el('inbox-file').value='';await refreshInbox();
  status('Contribution saved in private inbox, unassigned.');
 }));
 el('close-inbox').addEventListener('click',action(async()=>{

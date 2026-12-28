@@ -84,6 +84,17 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     activeSession.inboxReview={reviewId,source:row.source};
     return respond(res,200,{reviewId,...require('./contributions.cjs').parseContribution(row.source),canPublish:false});
    }
+   if(req.method==='POST'&&req.url==='/api/inbox-package-review'){
+    delete activeSession.inboxReview;
+    if(req.headers['content-type']!=='application/zip')throw Error('ZIP required');
+    let length=0;const chunks=[];
+    for await(const chunk of req){length+=chunk.length;if(length>8*1024*1024)throw Error('Package too large');chunks.push(chunk);}
+    if(!stillAuthenticated())throw Error('Session expired or locked');
+    const p=require('./contribution-package.cjs').inspectContributionPackage(Buffer.concat(chunks));
+    const row=store.reviewInbox(p.source),reviewId=token();
+    activeSession.inboxReview={reviewId,source:row.source};activeSession.expires=Date.now()+sessionMs;
+    return respond(res,200,{reviewId,contribution:p.contribution,sourceSha256:p.sourceSha256,archiveSha256:p.archiveSha256,canPublish:false});
+   }
    if(req.method==='POST'&&req.url==='/api/inbox-accept'){
     const body=await authenticatedBody();strictObject(body,['reviewId']);
     const review=activeSession.inboxReview;

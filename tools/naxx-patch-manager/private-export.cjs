@@ -1,11 +1,11 @@
 'use strict';
 // Private saved-revision export. No disk writes, publication, or approval.
 const assert=require('node:assert/strict'),{createHash}=require('node:crypto');
-const {validatePrivatePackage,crc32,names}=require('./private-package.cjs');
+const {validatePrivatePackage,names}=require('./private-package.cjs');
+const {zipStored}=require('./zip-writer.cjs');
 const m=require('./draft-model.cjs');
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const limit=4*1024*1024,totalLimit=8*1024*1024;
 const json=x=>Buffer.from(JSON.stringify(x,null,2)+'\n','utf8');
 const keys=['schemaVersion','id','version','title','entryDate','status','updateType','classifications','changeIds','imports','publicationRevision','draftRevision','visibility','canPublish','historicalOrigin','packageOrigins','contributionReviews','contributionApprovals','contributionIntegrations'];
 const changeKeys=['id','releaseId','title','description','primaryCategoryId','updateType','changeType'];
@@ -27,26 +27,6 @@ function validateExportDraft(d){
 }
 function reviewReport(d){
  return {schemaVersion:1,draftId:d.id,draftRevision:d.draftRevision,...m.reviewDraft(d),packageScope:'saved-revision-only',unsupported:[d.clientFiles?'client-file-binaries':'client-files',d.contributions?'contribution-integration':'contributions',d.media?'public-media':'media'],canImport:false,canPublish:false};
-}
-function zipStored(files){
- assert.ok(files.size>=names.length&&files.size<=names.length+8&&names.every(n=>files.has(n)),'Incomplete package');
- let total=0,offset=0;const locals=[],centrals=[];
- for(const name of [...names,...[...files.keys()].filter(n=>!names.includes(n)).sort()]){
-  const data=files.get(name),n=Buffer.from(name);
-  assert.ok(Buffer.isBuffer(data)&&data.length<=limit,'Package entry exceeds size limit');
-  total+=data.length;assert.ok(total<=totalLimit,'Package exceeds expanded size limit');
-  const crc=crc32(data),l=Buffer.alloc(30),c=Buffer.alloc(46);
-  l.writeUInt32LE(0x04034b50);l.writeUInt16LE(20,4);l.writeUInt16LE(0x800,6);
-  l.writeUInt16LE(33,12); // 1980-01-01, deterministic DOS timestamp
-  l.writeUInt32LE(crc,14);l.writeUInt32LE(data.length,18);l.writeUInt32LE(data.length,22);l.writeUInt16LE(n.length,26);
-  c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt16LE(0x800,8);c.writeUInt16LE(33,14);
-  c.writeUInt32LE(crc,16);c.writeUInt32LE(data.length,20);c.writeUInt32LE(data.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);
-  locals.push(l,n,data);centrals.push(c,n);offset+=l.length+n.length+data.length;
- }
- const directory=Buffer.concat(centrals),e=Buffer.alloc(22);
- e.writeUInt32LE(0x06054b50);e.writeUInt16LE(files.size,8);e.writeUInt16LE(files.size,10);e.writeUInt32LE(directory.length,12);e.writeUInt32LE(offset,16);
- assert.ok(offset+directory.length+22<=totalLimit,'Package exceeds ZIP size limit');
- return Buffer.concat([...locals,directory,e]);
 }
 function inspectSavedRevision(input){
  const p=validatePrivatePackage(input);
@@ -79,7 +59,7 @@ function exportSavedRevision(d){
  }
  const manifest={schemaVersion:1,kind:'naxx-private-review',files:[...files].map(([path,b])=>({path,size:b.length,sha256:sha(b)}))};
  files.set('package-manifest.json',json(manifest));
- const zip=zipStored(files),verified=inspectSavedRevision(zip);
+ const zip=zipStored(files,names),verified=inspectSavedRevision(zip);
  assert.deepEqual(verified.draft,d,'Private package round-trip changed draft');
  return {zip,sha256:verified.archiveSha256,filename:'NAXX-private-'+d.version+'-r'+d.draftRevision+'.zip'};
 }

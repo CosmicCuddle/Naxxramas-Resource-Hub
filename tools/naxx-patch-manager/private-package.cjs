@@ -10,13 +10,13 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const table=Uint32Array.from({length:256},(_,i)=>{for(let n=0;n<8;n++)i=(i&1)?0xedb88320^(i>>>1):i>>>1;return i>>>0;});
 function crc32(b){let c=0xffffffff;for(const v of b)c=table[(c^v)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
 function decode(b){const s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b);check(!s.includes('\0'),'NUL in package text');return s;}
-function readZip(input){
+function readZip(input,required=names,allowExtra=name=>mediaPath.test(name),maxExtras=8){
  check(Buffer.isBuffer(input)&&input.length>=22&&input.length<=maxArchive,'Invalid or oversize ZIP');
  const b=input,eo=b.length-22,u16=o=>b.readUInt16LE(o),u32=o=>b.readUInt32LE(o);
  // Deliberately no ZIP64, spanning, trailing data or comments in this initial subset.
  check(u32(eo)===0x06054b50&&u16(eo+4)===0&&u16(eo+6)===0&&u16(eo+20)===0,'Unsupported ZIP footer');
  const count=u16(eo+10),centralSize=u32(eo+12),central=u32(eo+16);
- check(count>=names.length&&count<=names.length+8&&u16(eo+8)===count&&central+centralSize===eo,'Invalid ZIP directory');
+ check(count>=required.length&&count<=required.length+maxExtras&&u16(eo+8)===count&&central+centralSize===eo,'Invalid ZIP directory');
  const files=new Map(),ranges=[];let at=central,total=0;
  for(let i=0;i<count;i++){
   check(at+46<=eo&&u32(at)===0x02014b50,'Invalid ZIP central entry');
@@ -25,7 +25,7 @@ function readZip(input){
   check((flags&~0x800)===0&&[0,8].includes(method)&&disk===0,'Unsupported ZIP flags or method');
   check(extra===0&&comment===0&&at+46+length<=eo,'Unsupported ZIP entry metadata');
   const name=decode(b.subarray(at+46,at+46+length));
-  check((names.includes(name)||mediaPath.test(name))&&!files.has(name),'Unexpected or duplicate ZIP path');
+  check((required.includes(name)||allowExtra(name))&&!files.has(name),'Unexpected or duplicate ZIP path');
   const unixType=(attrs>>>16)&0xf000;
   check((unixType===0||unixType===0x8000)&&!(attrs&0x10),'Nonregular ZIP entry');
   check(size<=maxEntry&&compressed<=maxArchive&&total+size<=maxExpanded,'ZIP expansion limit exceeded');
@@ -43,7 +43,7 @@ function readZip(input){
   check(out.length===size&&crc32(out)===crc,'ZIP entry integrity failed');
   files.set(name,out);ranges.push([local,end]);total+=size;at+=46+length;
  }
- check(at===eo&&names.every(n=>files.has(n)),'Incomplete ZIP directory');
+ check(at===eo&&required.every(n=>files.has(n)),'Incomplete ZIP directory');
  ranges.sort((a,b)=>a[0]-b[0]);let next=0;
  for(const [start,end] of ranges){check(start===next,'Overlapping or hidden ZIP local data');next=end;}
  check(next===central,'Hidden ZIP data');
@@ -79,4 +79,4 @@ function validatePrivatePackage(input){
  decode(files.get('CHANGELOG.md'));decode(files.get('README.md'));
  return {format:'naxx-private-review-v1',archiveSha256:sha(input),manifest,release,changes,clientFiles,contributions,validation,files,canImport:false,canPublish:false};
 }
-module.exports={validatePrivatePackage,crc32,names};
+module.exports={validatePrivatePackage,crc32,names,readZip};
