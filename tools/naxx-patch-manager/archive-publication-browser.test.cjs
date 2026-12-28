@@ -97,6 +97,9 @@ test('native accepted website displays and searches a reviewed synthetic first r
     // Global search on a separate native page uses the same generated index.
     await page.goto(origin+prefix,{waitUntil:'domcontentloaded',timeout:90000});
     await page.waitForFunction(()=>typeof buildGlobalSearchIndex==='function'&&buildGlobalSearchIndex().some(r=>r.kind==='unifiedPatch'),null,{timeout:90000});
+    // Heading-only term must be present in actual native global search data.
+    const entry=await page.evaluate(id=>buildGlobalSearchIndex().find(r=>r.kind==='unifiedPatch'&&r.target===id),recordId);
+    assert.ok(entry&&entry.haystack.includes('synthetic archive beacon'),'Native global search omitted change heading');
     await page.locator('#searchInput').fill('Synthetic archive beacon');
     const hit=page.locator('#globalSearchResults .global-search-result').filter({hasText:'Synthetic release verification'}).first();
     await hit.waitFor({state:'visible',timeout:30000});await hit.click();

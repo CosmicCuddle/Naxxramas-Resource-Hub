@@ -54,6 +54,11 @@ function prepareArchiveReview(d,approval){
  const html=render(projection),oldIds=anchors(preview.value.html),newIds=anchors(html);
  for(const id of oldIds)assert.ok(newIds.has(id),'Historical anchor lost: '+id);
  const search=normalized(indexDisplay(projection));
+ // Native record-level global search must also find headings of new changes.
+ // Historical search rows are deliberately untouched.
+ const record=search.records.find(r=>r.releaseId===p.releaseId);
+ assert.ok(record&&record.target==='draft-record-'+d.id,'New release search record missing');
+ record.haystack=[record.haystack,...p.changes.map(c=>c.title)].join(' ').toLowerCase();
  const newChanges=new Map(p.changes.map(c=>[c.id,c]));
  for(const row of search.changes.filter(r=>r.releaseId===p.releaseId)){
   const c=newChanges.get(row.target);assert.ok(c,'Unreviewed search target');

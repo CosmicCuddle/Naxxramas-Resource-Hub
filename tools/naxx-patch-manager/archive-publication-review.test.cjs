@@ -2,6 +2,8 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),cp=require('node:child_process');
 const m=require('./draft-model.cjs'),{loadArchive}=require('./historical-adapter.cjs'),{prepareCandidate}=require('./publication-review.cjs'),{prepareArchiveReview,splitPayload,repairSearchHandlers,LIVE}=require('./archive-publication-review.cjs');
 const {matchChanges}=require('../website-revamp/change-search.cjs');
+const {matchRecords}=require('../website-revamp/display-search.cjs');
+const {mergeIndex}=require('../website-revamp/global-search-adapter.cjs');
 const baseline={sourceCommit:LIVE,publishedVersions:loadArchive().approved.releases.map(r=>r.version)};
 function fixture(){
  let d=m.createDraft({version:'1.0.7.0.0',title:'Synthetic new release',entryDate:'2026-12-28'});
@@ -28,6 +30,13 @@ test('accepted live archive candidate preserves original code and historical tar
  assert.ok(p.includes('id="warlock-wrack"'));assert.ok(p.includes('id="historical-1.0.6.8.4"'));
  const search=splitPayload(result.files[1].text,...boundaries[1]).value;
  assert.equal(search.releases.length,8);
+ // Fixture heading does not occur in the reviewed description or release title.
+ const hits=matchRecords(search,{query:'Fixture heading'});
+ assert.ok(hits.some(r=>r.target==='draft-record-'+d.id));
+ const global=mergeIndex([],search).filter(r=>r.target==='draft-record-'+d.id);
+ assert.equal(global.length,1);
+ assert.ok(global[0].haystack.includes('fixture heading'));
+ assert.ok(!global[0].haystack.includes('private original marker'));
  assert.equal(matchChanges(search,{query:'Synthetic reviewed body',category:'general',updateType:'server'})[0].target,'draft-change-'+d.changeIds[0]);
  assert.ok(matchChanges(search,{query:'Wrack'}).some(c=>c.target==='warlock-wrack'));
 });
