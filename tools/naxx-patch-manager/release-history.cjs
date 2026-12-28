@@ -17,7 +17,7 @@ function verifyAssetApproval(result,approval){
 function replay(history){
  assert.ok(Array.isArray(history)&&history.length<=100,'Invalid or oversized private publication history');
  let state={...acceptedArchive(),sourceCommit:LIVE,searchRepaired:false};
- const commits=new Set([LIVE]);
+ const commits=new Set([LIVE]),editIds=new Set();
  for(let i=0;i<history.length;i++){
   const e=history[i];
   assert.ok(exact(e,['operation','draft','review','assetApproval','receipt']),'Invalid publication record');
@@ -30,7 +30,8 @@ function replay(history){
    built=buildQuietEdit(e.draft);
   }else if(e.operation==='edit'){
    assert.equal(e.review,null,'Current edit uses exact asset review');
-   built=buildCurrentEdit(e.draft,state);
+   assert.ok(!editIds.has(e.draft.editId),'Duplicate edit identity');
+   built=buildCurrentEdit(e.draft,state);editIds.add(e.draft.editId);
   }else{
    assert.equal(e.operation,'first-publication','Unsupported publication operation');
    built=buildArchiveReview(e.draft,e.review,state);
@@ -58,5 +59,8 @@ function prepareNextRelease(d,review,history){
  return buildArchiveReview(d,review,replay(history)).result;
 }
 function listCurrentTargets(releaseId,history){return editableTargets(replay(history),releaseId);}
-function prepareCurrentEdit(edit,history){return buildCurrentEdit(edit,replay(history)).result;}
+function prepareCurrentEdit(edit,history){
+ assert.ok(!history.some(e=>e.operation==='edit'&&e.draft.editId===edit.editId),'Duplicate edit identity');
+ return buildCurrentEdit(edit,replay(history)).result;
+}
 module.exports={publicationBaseline,prepareNextRelease,verifyAssetApproval,fileDigests,listCurrentTargets,prepareCurrentEdit};

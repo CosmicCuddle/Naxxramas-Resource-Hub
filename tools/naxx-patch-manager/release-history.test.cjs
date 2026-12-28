@@ -67,7 +67,8 @@ test('current-baseline quiet edit preserves newer releases and supports later re
  assert.ok(after.records.find(r=>r.releaseId===list.releaseId).haystack.includes('synthetic first heading'));
  history.push(record(edit,result,null,'c'.repeat(40),'edit'));
  assert.equal(publicationBaseline(history).publishedVersions.length,9);
- assert.throws(()=>prepareCurrentEdit(edit,history),/baseline changed/);
+ assert.throws(()=>prepareCurrentEdit(edit,history),/Duplicate edit identity/);
+ assert.throws(()=>prepareCurrentEdit({...edit,editId:'12345678-1234-4234-8234-123456789abf'},history),/baseline changed/);
  const next=draft('1.0.7.0.2','Synthetic third'),a3=review(next,publicationBaseline(history)),third=prepareNextRelease(next,a3,history);
  assert.ok(html(third).includes('Synthetic corrected first body'));assert.ok(html(third).includes('Synthetic forgotten body'));
 });
