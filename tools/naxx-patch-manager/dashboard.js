@@ -391,8 +391,27 @@ el('open-contributions').addEventListener('click',action(async()=>{
  el('contribution-list').replaceChildren();
  for(const row of draft.contributions||[]){
   const detail=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('pre');
-  summary.textContent=row.contribution.contributorId+' — pending review — '+row.contribution.contributionId;
-  content.textContent=JSON.stringify(row,null,2);detail.append(summary,content);el('contribution-list').append(detail);
+  const events=(draft.contributionReviews||[]).filter(e=>e.contributionId===row.contribution.contributionId);
+  const last=events.at(-1),state=!last||last.outcome==='reopened'?'pending-review':last.outcome;
+  summary.textContent=row.contribution.contributorId+' — '+state+' — '+row.contribution.contributionId;
+  content.textContent=JSON.stringify({submission:row,reviewHistory:events},null,2);detail.append(summary,content);
+  const choices=document.createElement('select'),note=document.createElement('textarea'),evidence=document.createElement('textarea');
+  choices.setAttribute('aria-label','Technical decision for '+row.contribution.contributionId);
+  note.setAttribute('aria-label','Review note for '+row.contribution.contributionId);note.maxLength=4000;
+  evidence.setAttribute('aria-label','Evidence references for '+row.contribution.contributionId);
+  const outcomes=state==='pending-review'?[['','Choose decision'],['technical-reviewed','Record technical review (not approval)'],['deferred','Defer'],['rejected','Reject']]:[['','Choose decision'],['reopened','Reopen for review']];
+  for(const [value,text] of outcomes){const option=document.createElement('option');option.value=value;option.textContent=text;choices.append(option);}
+  for(const [label,control] of [['Decision',choices],['Review findings or reason (required)',note],['Evidence references (one per line; required for technical review)',evidence]]){
+   const l=document.createElement('label');l.textContent=label;l.append(control);detail.append(l);
+  }
+  button(detail,'Record review decision',async()=>{
+   if(!contributionOpen||el('contribution-source').value.trim())throw Error('Save or discard the unsaved submission first.');
+   if(!choices.value||!note.value.trim())throw Error('Choose a decision and enter a review note.');
+   const decision={contributionId:row.contribution.contributionId,sourceSha256:row.sourceSha256,outcome:choices.value,note:note.value,evidenceReferences:evidence.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)};
+   const next=await api('/api/draft/'+draft.id+'/contribution-decision',{revision:draft.draftRevision,decision});
+   show(next,selected?.id,'mutation');status('Review decision recorded. No approval or patch content changes.');
+  });
+  el('contribution-list').append(detail);
  }
  contributionOpen=true;el('contribution-panel').hidden=false;el('editor-work').hidden=true;el('open-contributions').hidden=true;
 }));

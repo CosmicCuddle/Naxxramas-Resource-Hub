@@ -396,3 +396,21 @@ test('inbox assignment is authenticated and exact revision bound without adding 
  assert.deepEqual((await request('/api/inbox')).data.entries[0].assignment,{draftId:a.id,version:a.version,draftRevision:1});
  assert.deepEqual(store.listInbox(),[row]);
 });
+
+test('contribution decision records require exact revision and never approve or integrate',async t=>{
+ const {request,login,store}=await fixture(t);
+ assert.equal((await request('/api/draft/00000000-0000-4000-8000-000000000000/contribution-decision',{})).res.status,401);
+ await login();
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Review fixture',entryDate:'2026-12-28'});
+ const source=JSON.stringify(require('./contribution-fixture.cjs').contribution()),row=store.saveInbox(source);
+ const before=store.assignInbox(row.contributionId,row.sourceSha256,a.id,0),base='/api/draft/'+a.id;
+ const decision={contributionId:row.contributionId,sourceSha256:row.sourceSha256,outcome:'technical-reviewed',note:'Synthetic findings',evidenceReferences:['Synthetic evidence']};
+ assert.equal((await request(base+'/contribution-decision',{revision:0,decision})).res.status,409);
+ assert.equal((await request(base+'/contribution-decision',{revision:1,decision:{...decision,outcome:'owner-approved'}})).res.status,400);
+ const {res,data:saved}=await request(base+'/contribution-decision',{revision:1,decision});
+ assert.equal(res.status,200);assert.deepEqual(saved.contributionReviews,[decision]);
+ assert.deepEqual(saved.changes,before.changes);assert.deepEqual(store.load(a.id).contributions,before.contributions);
+ assert.equal(saved.review.canPublish,false);
+ assert.equal((await request(base+'/contribution-decision',{revision:2,decision})).res.status,400);
+ assert.deepEqual(store.listInbox(),[row]);
+});

@@ -54,4 +54,28 @@ function stageContribution(rows,source){
  const p=parseContribution(source),next=[...rows,{contributionId:p.contribution.contributionId,source,sourceSha256:p.sourceSha256,status:'pending-review'}];
  validateContributions(next);return next;
 }
-module.exports={parseContribution,validateContributions,stageContribution};
+// Review records are local operator attestations, not authenticated developer
+// signatures or technical clearance. Source rows remain byte-for-byte unchanged.
+function reviewState(events,id){
+ const last=(events||[]).filter(e=>e.contributionId===id).at(-1);
+ return !last||last.outcome==='reopened'?'pending-review':last.outcome;
+}
+function validateReviews(events,rows){
+ check(Array.isArray(events)&&events.length>0&&events.length<=100,'Invalid contribution review history');
+ const previous=[];
+ for(const e of events){
+  check(exact(e,['contributionId','sourceSha256','outcome','note','evidenceReferences']),'Invalid review record');
+  const row=rows?.find(r=>r.contributionId===e.contributionId);
+  check(row&&row.sourceSha256===e.sourceSha256,'Review source mismatch');
+  check(str(e.note,4000)&&list(e.evidenceReferences,20,e.outcome==='technical-reviewed'),'Review note and evidence required');
+  const state=reviewState(previous,e.contributionId);
+  check(state==='pending-review'?['technical-reviewed','deferred','rejected'].includes(e.outcome):e.outcome==='reopened','Invalid review transition');
+  previous.push(e);
+ }
+ return true;
+}
+function recordReview(events,rows,input){
+ const next=[...(events||[]),structuredClone(input)];
+ validateReviews(next,rows);return next;
+}
+module.exports={parseContribution,validateContributions,stageContribution,reviewState,validateReviews,recordReview};

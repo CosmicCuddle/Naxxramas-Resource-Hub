@@ -69,6 +69,7 @@ function validateDraft(d){
   assert(categories.has(c.primaryCategoryId)&&updates.has(c.updateType)&&actions.has(c.changeType),'Invalid change classification');
  }
  if(own(d,'contributions'))require('./contributions.cjs').validateContributions(d.contributions);
+ if(own(d,'contributionReviews'))require('./contributions.cjs').validateReviews(d.contributionReviews,d.contributions);
  if(own(d,'media'))require('./media.cjs').validateMedia(d.media,d.changeIds);
  if(own(d,'clientFiles'))require('./client-files.cjs').validateClientFiles(d.clientFiles);
  if(own(d,'packageOrigins')){
@@ -125,6 +126,9 @@ function editChange(d,expectedRevision,changeId,patch){
 }
 function stageContribution(d,expectedRevision,source){
  return mutate(d,expectedRevision,next=>{next.contributions=require('./contributions.cjs').stageContribution(next.contributions||[],source);});
+}
+function recordContributionReview(d,expectedRevision,input){
+ return mutate(d,expectedRevision,next=>{next.contributionReviews=require('./contributions.cjs').recordReview(next.contributionReviews,next.contributions,input);});
 }
 function addMedia(d,expectedRevision,input){
  return mutate(d,expectedRevision,next=>{next.media=require('./media.cjs').addMedia(next.media||[],next.changeIds,input);});
@@ -209,4 +213,4 @@ function reviewDraft(d){
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};
 }
-module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,stageContribution,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
+module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,stageContribution,recordContributionReview,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};

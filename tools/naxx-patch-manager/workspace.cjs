@@ -279,6 +279,10 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(next[k]===current[k],'Immutable draft field: '+k);
    check(require('node:util').isDeepStrictEqual(next.historicalOrigin,current.historicalOrigin),'Immutable historical origin');
    check(require('node:util').isDeepStrictEqual(next.packageOrigins,current.packageOrigins),'Immutable package provenance');
+   // Saved review history is append-only in ordinary saves; explicit snapshot
+   // restore retains earlier history in immutable prior revisions.
+   const priorReviews=current.contributionReviews||[];
+   check(require('node:util').isDeepStrictEqual((next.contributionReviews||[]).slice(0,priorReviews.length),priorReviews),'Immutable contribution review history');
    ensureContributionAvailability(next.contributions,id,current.contributions||[]);
    return append(next);
   });

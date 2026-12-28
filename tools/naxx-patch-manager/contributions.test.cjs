@@ -27,3 +27,20 @@ test('submission schema rejects approval claims, invented version fields, duplic
  const d=m.stageContribution(draft(),0,JSON.stringify(c));d.contributions[0].sourceSha256='a'.repeat(64);
  assert.throws(()=>exportSavedRevision(d),/integrity/);
 });
+
+test('technical review records findings separately, requires evidence, and supports defer reject reopen',()=>{
+ const d=m.stageContribution(draft(),0,JSON.stringify(contribution())),row=d.contributions[0],base={contributionId:row.contributionId,sourceSha256:row.sourceSha256,note:'Synthetic review findings',evidenceReferences:['Synthetic test reference']};
+ const apply=(d,outcome)=>m.recordContributionReview(d,d.draftRevision,{...base,outcome});
+ assert.throws(()=>m.recordContributionReview(d,1,{...base,outcome:'technical-reviewed',evidenceReferences:[]}),/evidence/);
+ assert.throws(()=>m.recordContributionReview(d,1,{...base,outcome:'technical-reviewed',sourceSha256:'a'.repeat(64)}),/source mismatch/);
+ assert.throws(()=>apply(d,'approved'),/transition/);
+ const a=apply(d,'technical-reviewed');
+ assert.throws(()=>apply(a,'deferred'),/transition/);
+ const b=apply(apply(a,'reopened'),'deferred'),c=apply(apply(b,'reopened'),'rejected');
+ assert.deepEqual(c.contributions,d.contributions);assert.deepEqual(c.changes,d.changes);
+ assert.equal(c.contributionReviews.length,5);
+ assert.equal(require('./contributions.cjs').reviewState(c.contributionReviews,row.contributionId),'rejected');
+ assert.equal(m.reviewDraft(c).canPublish,false);
+ assert.deepEqual(inspectSavedRevision(exportSavedRevision(c).zip).draft,c);
+ assert.throws(()=>m.recordContributionReview(c,1,{...base,outcome:'reopened'}),/conflict/);
+});
