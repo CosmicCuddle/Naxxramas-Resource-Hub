@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const m=require('./draft-model.cjs'),{prepareCandidate}=require('./publication-review.cjs'),{prepareArchiveReview,splitPayload,LIVE}=require('./archive-publication-review.cjs'),{loadArchive,openHistoricalDraft}=require('./historical-adapter.cjs'),{prepareQuietEdit}=require('./quiet-edit-review.cjs');
-const {publicationBaseline,prepareNextRelease,fileDigests}=require('./release-history.cjs');
+const {publicationBaseline,prepareNextRelease,fileDigests,listCurrentTargets,prepareCurrentEdit}=require('./release-history.cjs');
 function draft(version,title){
  let d=m.createDraft({version,title,entryDate:'2026-12-28'});
  d=m.editRelease(d,0,{updateType:'server',classifications:['Gameplay']});
@@ -46,4 +46,41 @@ test('replay refuses stale receipt, missing exact asset approval and altered dra
  assert.throws(()=>publicationBaseline([{...e,receipt:{...e.receipt,observedFiles:files}}]),/digests differ/);
  assert.throws(()=>publicationBaseline([{...e,assetApproval:{...e.assetApproval,confirmed:false}}]),/asset-level/);
  assert.throws(()=>publicationBaseline([{...e,draft:m.editRelease(d,d.draftRevision,{title:'Changed'})}]),/changed/);
+});
+
+test('current-baseline quiet edit preserves newer releases and supports later review replay',()=>{
+ const d=draft('1.0.7.0.0','Synthetic first'),a=review(d,publicationBaseline([])),first=prepareArchiveReview(d,a);
+ const history=[record(d,first,a,'a'.repeat(40))];
+ const d2=draft('1.0.7.0.1','Synthetic second'),a2=review(d2,publicationBaseline(history)),second=prepareNextRelease(d2,a2,history);
+ history.push(record(d2,second,a2,'b'.repeat(40)));
+ const list=listCurrentTargets(first.manifest.releaseId,history),target=list.targets[0];
+ const edit={sourceCommit:list.sourceCommit,releaseId:list.releaseId,editId:'12345678-1234-4234-8234-123456789abc',corrections:[{target:target.target,previousSha256:target.descriptionSha256,description:'Synthetic corrected first body'}],additions:[{id:'12345678-1234-4234-8234-123456789abd',title:'Synthetic forgotten heading',description:'Synthetic forgotten body',primaryCategoryId:'general',updateType:'server',changeType:'Added'}]};
+ const result=prepareCurrentEdit(edit,history);
+ assert.equal(result.manifest.announcement,'suppressed-edit');assert.equal(result.canAnnounce,false);
+ assert.deepEqual(result.manifest.dates,list.dates);
+ assert.ok(html(result).includes('Synthetic corrected first body'));assert.ok(html(result).includes('Synthetic second body'));
+ assert.ok(!html(result).includes('Synthetic first body'));
+ const before=parse(second),after=parse(result);
+ assert.deepEqual(after.releases,before.releases);
+ for(const k of ['changes','records'])assert.deepEqual(after[k].filter(r=>r.releaseId===second.manifest.releaseId),before[k].filter(r=>r.releaseId===second.manifest.releaseId));
+ assert.ok(after.changes.find(r=>r.target===target.target).category==='general');
+ assert.ok(after.records.find(r=>r.releaseId===list.releaseId).haystack.includes('synthetic first heading'));
+ history.push(record(edit,result,null,'c'.repeat(40),'edit'));
+ assert.equal(publicationBaseline(history).publishedVersions.length,9);
+ assert.throws(()=>prepareCurrentEdit(edit,history),/baseline changed/);
+ const next=draft('1.0.7.0.2','Synthetic third'),a3=review(next,publicationBaseline(history)),third=prepareNextRelease(next,a3,history);
+ assert.ok(html(third).includes('Synthetic corrected first body'));assert.ok(html(third).includes('Synthetic forgotten body'));
+});
+test('current historical corrections and stale text guards preserve previous publications',()=>{
+ const d=draft('1.0.7.0.0','Synthetic first'),a=review(d,publicationBaseline([])),first=prepareArchiveReview(d,a),history=[record(d,first,a,'a'.repeat(40))];
+ const list=listCurrentTargets('historical-1.0.6.8.4',history),target=list.targets.find(x=>x.target==='warlock-wrack');
+ const edit={sourceCommit:list.sourceCommit,releaseId:list.releaseId,editId:'12345678-1234-4234-8234-123456789abe',corrections:[{target:target.target,previousSha256:target.descriptionSha256,description:'Synthetic later historical correction'}],additions:[]};
+ const result=prepareCurrentEdit(edit,history);assert.ok(html(result).includes('Synthetic later historical correction'));
+ assert.ok(html(result).includes('Synthetic first body'));
+ assert.throws(()=>prepareCurrentEdit({...edit,corrections:[{...edit.corrections[0],previousSha256:'0'.repeat(64)}]},history),/Original text changed/);
+ const locked=list.targets.find(x=>!x.editable);assert.ok(locked);
+ assert.throws(()=>prepareCurrentEdit({...edit,corrections:[{target:locked.target,previousSha256:locked.descriptionSha256,description:'Unsafe offset edit'}]},history),/repaired-offset/);
+ history.push(record(edit,result,null,'b'.repeat(40),'edit'));
+ const fresh=listCurrentTargets(list.releaseId,history),corrected=fresh.targets.find(x=>x.target===target.target);
+ assert.equal(corrected.description,'Synthetic later historical correction');
 });

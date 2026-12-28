@@ -4,6 +4,7 @@
 const assert=require('node:assert/strict'),{createHash}=require('node:crypto');
 const {acceptedArchive,buildArchiveReview,splitPayload,LIVE}=require('./archive-publication-review.cjs');
 const {buildQuietEdit}=require('./quiet-edit-review.cjs');
+const {buildCurrentEdit,editableTargets}=require('./current-edit-review.cjs');
 const {render}=require('../website-revamp/native-render.cjs');
 const sha=t=>createHash('sha256').update(t,'utf8').digest('hex');
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
@@ -27,6 +28,9 @@ function replay(history){
    assert.equal(i,0,'Later quiet edits require a current-baseline edit review');
    assert.equal(e.review,null,'Historical edit uses exact asset review');
    built=buildQuietEdit(e.draft);
+  }else if(e.operation==='edit'){
+   assert.equal(e.review,null,'Current edit uses exact asset review');
+   built=buildCurrentEdit(e.draft,state);
   }else{
    assert.equal(e.operation,'first-publication','Unsupported publication operation');
    built=buildArchiveReview(e.draft,e.review,state);
@@ -53,4 +57,6 @@ function publicationBaseline(history){
 function prepareNextRelease(d,review,history){
  return buildArchiveReview(d,review,replay(history)).result;
 }
-module.exports={publicationBaseline,prepareNextRelease,verifyAssetApproval,fileDigests};
+function listCurrentTargets(releaseId,history){return editableTargets(replay(history),releaseId);}
+function prepareCurrentEdit(edit,history){return buildCurrentEdit(edit,replay(history)).result;}
+module.exports={publicationBaseline,prepareNextRelease,verifyAssetApproval,fileDigests,listCurrentTargets,prepareCurrentEdit};
