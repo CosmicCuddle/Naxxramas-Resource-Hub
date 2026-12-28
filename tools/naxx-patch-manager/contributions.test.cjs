@@ -44,3 +44,50 @@ test('technical review records findings separately, requires evidence, and suppo
  assert.deepEqual(inspectSavedRevision(exportSavedRevision(c).zip).draft,c);
  assert.throws(()=>m.recordContributionReview(c,1,{...base,outcome:'reopened'}),/conflict/);
 });
+
+function authorizationFixture({blocked=false,noPlayer=false}={}){
+ const c=contribution();
+ if(!blocked)c.dependencies=c.dependencies.map(x=>({...x,status:'reported-complete'}));
+ if(noPlayer){c.noPlayerFacingChanges=true;c.changes=[];}
+ let d=m.stageContribution(draft(),0,JSON.stringify(c));
+ const row=d.contributions[0],identity={contributionId:row.contributionId,sourceSha256:row.sourceSha256};
+ const decision={...identity,outcome:'technical-reviewed',note:'Synthetic findings',evidenceReferences:['Synthetic review reference']};
+ d=m.recordContributionReview(d,1,decision);
+ const authorization={...identity,ownerReference:'Synthetic owner decision reference',verificationNote:'Synthetic independent findings',evidenceReferences:['Synthetic verification reference'],confirmed:true};
+ return {d,c,identity,decision,authorization};
+}
+test('owner authorization and private integration are separate exact-revision actions with retained mappings',()=>{
+ const {d,c,identity,authorization}=authorizationFixture();
+ assert.throws(()=>m.integrateContribution(d,2,{...identity,approvalIndex:0,confirmed:true}),/authorization/);
+ assert.throws(()=>m.authorizeContribution(d,2,{...authorization,confirmed:false}),/Explicit/);
+ const a=m.authorizeContribution(d,2,authorization);
+ assert.equal(a.draftRevision,3);assert.deepEqual(a.changes,d.changes);assert.equal(a.contributionApprovals[0].transferCount,0);
+ assert.throws(()=>m.authorizeContribution(a,3,authorization),/Duplicate/);
+ assert.throws(()=>m.integrateContribution(a,3,{...identity,approvalIndex:0,confirmed:false}),/confirmation/);
+ const i=m.integrateContribution(a,3,{...identity,approvalIndex:0,confirmed:true});
+ assert.equal(i.draftRevision,4);assert.deepEqual(i.contributions,d.contributions);
+ const {id,releaseId,...fields}=i.changes[0],{before,after,...expected}=c.changes[0];
+ assert.equal(releaseId,i.id);assert.deepEqual(fields,expected);
+ assert.deepEqual(i.contributionIntegrations[0].changeIds,[id]);
+ assert.equal(i.canPublish,false);assert.equal(m.reviewDraft(i).canPublish,false);
+ assert.throws(()=>m.integrateContribution(i,4,{...identity,approvalIndex:0,confirmed:true}),/Duplicate/);
+ assert.throws(()=>m.recordContributionReview(i,4,{...identity,outcome:'reopened',note:'Cannot silently reopen integrated record',evidenceReferences:[]}),/Integrated contribution/);
+ assert.deepEqual(inspectSavedRevision(exportSavedRevision(i).zip).draft,i);
+ const edited=m.editChange(i,4,id,{description:'Synthetic editorial revision'});
+ assert.deepEqual(edited.contributionIntegrations,i.contributionIntegrations);
+});
+test('blocked dependencies and stale technical decisions refuse authorization or integration',()=>{
+ const {d,authorization}=authorizationFixture({blocked:true});
+ assert.throws(()=>m.authorizeContribution(d,2,authorization),/Unresolved/);
+ const ready=authorizationFixture(),a=m.authorizeContribution(ready.d,2,ready.authorization);
+ const reopened=m.recordContributionReview(a,3,{...ready.decision,outcome:'reopened'});
+ assert.throws(()=>m.integrateContribution(reopened,4,{...ready.identity,approvalIndex:0,confirmed:true}),/Fresh local/);
+ const reviewed=m.recordContributionReview(reopened,4,ready.decision);
+ assert.throws(()=>m.integrateContribution(reviewed,5,{...ready.identity,approvalIndex:0,confirmed:true}),/Fresh local/);
+});
+test('a no-player-facing contribution integrates evidence without inventing a change',()=>{
+ const {d,identity,authorization}=authorizationFixture({noPlayer:true});
+ const a=m.authorizeContribution(d,2,authorization),i=m.integrateContribution(a,3,{...identity,approvalIndex:0,confirmed:true});
+ assert.deepEqual(i.changes,[]);assert.deepEqual(i.contributionIntegrations[0].changeIds,[]);
+ assert.deepEqual(i.contributions,d.contributions);assert.equal(i.canPublish,false);
+});

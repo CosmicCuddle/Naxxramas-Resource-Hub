@@ -414,3 +414,28 @@ test('contribution decision records require exact revision and never approve or 
  assert.equal((await request(base+'/contribution-decision',{revision:2,decision})).res.status,400);
  assert.deepEqual(store.listInbox(),[row]);
 });
+
+test('owner authorization and integration require local authentication, exact revision and separate confirmation',async t=>{
+ const {request,login,store}=await fixture(t);
+ assert.equal((await request('/api/draft/00000000-0000-4000-8000-000000000000/contribution-authorize',{})).res.status,401);
+ await login();
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Synthetic authorization fixture',entryDate:'2026-12-28'});
+ const base='/api/draft/'+a.id,c=require('./contribution-fixture.cjs').contribution();c.dependencies=[];
+ const row=store.saveInbox(JSON.stringify(c)),identity={contributionId:row.contributionId,sourceSha256:row.sourceSha256};
+ store.assignInbox(row.contributionId,row.sourceSha256,a.id,0);
+ const authorization={...identity,ownerReference:'Synthetic owner authorization',verificationNote:'Synthetic evidence independently reviewed',evidenceReferences:['Synthetic reference'],confirmed:true};
+ assert.equal((await request(base+'/contribution-authorize',{revision:1,authorization})).res.status,400);
+ await request(base+'/contribution-decision',{revision:1,decision:{...identity,outcome:'technical-reviewed',note:'Synthetic findings',evidenceReferences:['Synthetic reference']}});
+ assert.equal((await request(base+'/contribution-authorize',{revision:1,authorization})).res.status,409);
+ const {res,data:approved}=await request(base+'/contribution-authorize',{revision:2,authorization});
+ assert.equal(res.status,200);assert.deepEqual(approved.changes,[]);assert.equal(approved.contributionApprovals.length,1);
+ const integration={...identity,approvalIndex:0,confirmed:true};
+ assert.equal((await request(base+'/contribution-integrate',{revision:3,integration:{...integration,confirmed:false}})).res.status,400);
+ assert.equal((await request(base+'/contribution-integrate',{revision:3,integration},{Origin:'https://example.invalid'})).res.status,403);
+ const {res:done,data:saved}=await request(base+'/contribution-integrate',{revision:3,integration});
+ assert.equal(done.status,200);assert.equal(saved.draftRevision,4);assert.equal(saved.changes.length,1);
+ assert.equal(saved.contributionIntegrations[0].changeIds[0],saved.changes[0].id);
+ assert.deepEqual(store.listInbox(),[row]);assert.equal(saved.review.canPublish,false);
+ assert.equal((await request(base+'/contribution-integrate',{revision:4,integration})).res.status,409);
+ assert.equal((await request('/api/publish',{})).res.status,404);
+});

@@ -283,6 +283,10 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    // restore retains earlier history in immutable prior revisions.
    const priorReviews=current.contributionReviews||[];
    check(require('node:util').isDeepStrictEqual((next.contributionReviews||[]).slice(0,priorReviews.length),priorReviews),'Immutable contribution review history');
+   for(const key of ['contributionApprovals','contributionIntegrations']){
+    const prior=current[key]||[];
+    check(require('node:util').isDeepStrictEqual((next[key]||[]).slice(0,prior.length),prior),'Immutable contribution authorization and integration history');
+   }
    ensureContributionAvailability(next.contributions,id,current.contributions||[]);
    return append(next);
   });

@@ -393,8 +393,45 @@ el('open-contributions').addEventListener('click',action(async()=>{
   const detail=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('pre');
   const events=(draft.contributionReviews||[]).filter(e=>e.contributionId===row.contribution.contributionId);
   const last=events.at(-1),state=!last||last.outcome==='reopened'?'pending-review':last.outcome;
-  summary.textContent=row.contribution.contributorId+' — '+state+' — '+row.contribution.contributionId;
-  content.textContent=JSON.stringify({submission:row,reviewHistory:events},null,2);detail.append(summary,content);
+  const cid=row.contribution.contributionId;
+  const integrated=(draft.contributionIntegrations||[]).find(x=>x.contributionId===cid);
+  const reviewIndex=(draft.contributionReviews||[]).findLastIndex(x=>x.contributionId===cid);
+  const approvals=(draft.contributionApprovals||[]).filter(x=>x.contributionId===cid);
+  const approvalIndex=(draft.contributionApprovals||[]).findLastIndex(x=>x.contributionId===cid&&x.reviewIndex===reviewIndex&&x.transferCount===draft.contributionTransferCount);
+  summary.textContent=row.contribution.contributorId+' — '+(integrated?'integrated privately':state==='technical-reviewed'&&approvalIndex>=0?'locally authorized':state)+' — '+cid;
+  content.textContent=JSON.stringify({submission:row,reviewHistory:events,authorizationHistory:approvals,integration:integrated||null},null,2);detail.append(summary,content);
+  if(integrated){
+   el('contribution-list').append(detail);continue;
+  }
+  if(state==='technical-reviewed'&&!draft.historical){
+   const ready=row.contribution.testing.status==='reported-passed'&&row.contribution.dependencies.every(x=>x.status==='reported-complete')&&row.contribution.changes.every(x=>![x.primaryCategoryId,x.updateType,x.changeType].includes('unknown'));
+   const guidance=document.createElement('p');
+   guidance.textContent=!ready?'Blocked: reported testing, dependencies or classifications are incomplete.':approvalIndex>=0?'A local owner authorization record exists. Review the exact proposed player-facing text before integration.':'Record the owner decision reference and your independent review of the evidence. Imported authorizations do not count in this workspace.';
+   detail.append(guidance);
+   function field(text,control){const l=document.createElement('label');l.textContent=text;l.append(control);detail.append(l);}
+   if(ready&&approvalIndex<0){
+    const ref=document.createElement('input'),verification=document.createElement('textarea'),refs=document.createElement('textarea'),confirm=document.createElement('input');
+    ref.maxLength=1000;verification.maxLength=4000;confirm.type='checkbox';
+    ref.setAttribute('aria-label','Owner decision reference for '+cid);verification.setAttribute('aria-label','Independent verification note for '+cid);
+    refs.setAttribute('aria-label','Authorization evidence for '+cid);confirm.setAttribute('aria-label','Confirm owner authorization for '+cid);
+    field('Owner decision reference',ref);field('Independent verification findings (including dependencies and tests)',verification);field('Evidence references (one per line)',refs);field('I confirm the owner authorized private integration of this contribution. This is not publication or verified identity.',confirm);
+    button(detail,'Record owner authorization',async()=>{
+     if(!contributionOpen||el('contribution-source').value.trim())throw Error('Save or discard the unsaved submission first.');
+     const authorization={contributionId:cid,sourceSha256:row.sourceSha256,ownerReference:ref.value,verificationNote:verification.value,evidenceReferences:refs.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),confirmed:confirm.checked};
+     const next=await api('/api/draft/'+draft.id+'/contribution-authorize',{revision:draft.draftRevision,authorization});
+     show(next,selected?.id,'mutation');status('Owner authorization recorded locally. No changes integrated or published.');
+    });
+   }else if(ready){
+    const confirm=document.createElement('input');confirm.type='checkbox';confirm.setAttribute('aria-label','Confirm private integration for '+cid);
+    field('Integrate only the submitted player-facing text into this saved private draft. Original evidence remains private. No publication.',confirm);
+    button(detail,'Integrate into private draft',async()=>{
+     if(!contributionOpen||el('contribution-source').value.trim())throw Error('Save or discard the unsaved submission first.');
+     const integration={contributionId:cid,sourceSha256:row.sourceSha256,approvalIndex,confirmed:confirm.checked};
+     const next=await api('/api/draft/'+draft.id+'/contribution-integrate',{revision:draft.draftRevision,integration});
+     show(next,selected?.id,'mutation');status('Contribution integrated into private draft. Publication remains disabled.');
+    });
+   }
+  }
   const choices=document.createElement('select'),note=document.createElement('textarea'),evidence=document.createElement('textarea');
   choices.setAttribute('aria-label','Technical decision for '+row.contribution.contributionId);
   note.setAttribute('aria-label','Review note for '+row.contribution.contributionId);note.maxLength=4000;

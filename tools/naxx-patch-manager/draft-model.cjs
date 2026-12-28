@@ -70,6 +70,7 @@ function validateDraft(d){
  }
  if(own(d,'contributions'))require('./contributions.cjs').validateContributions(d.contributions);
  if(own(d,'contributionReviews'))require('./contributions.cjs').validateReviews(d.contributionReviews,d.contributions);
+ if(own(d,'contributionApprovals')||own(d,'contributionIntegrations'))require('./contribution-integration.cjs').validateApprovals(d);
  if(own(d,'media'))require('./media.cjs').validateMedia(d.media,d.changeIds);
  if(own(d,'clientFiles'))require('./client-files.cjs').validateClientFiles(d.clientFiles);
  if(own(d,'packageOrigins')){
@@ -129,6 +130,18 @@ function stageContribution(d,expectedRevision,source){
 }
 function recordContributionReview(d,expectedRevision,input){
  return mutate(d,expectedRevision,next=>{next.contributionReviews=require('./contributions.cjs').recordReview(next.contributionReviews,next.contributions,input);});
+}
+function authorizeContribution(d,expectedRevision,input){
+ return mutate(d,expectedRevision,next=>require('./contribution-integration.cjs').recordAuthorization(next,input));
+}
+function integrateContribution(d,expectedRevision,input){
+ return mutate(d,expectedRevision,next=>{
+  const proposed=require('./contribution-integration.cjs').planIntegration(next,input),changeIds=[];
+  for(const p of proposed){
+   const c={id:id(),releaseId:next.id,...p};next.changes.push(c);next.changeIds.push(c.id);changeIds.push(c.id);
+  }
+  next.contributionIntegrations=[...(next.contributionIntegrations||[]),{contributionId:input.contributionId,sourceSha256:input.sourceSha256,approvalIndex:input.approvalIndex,changeIds}];
+ });
 }
 function addMedia(d,expectedRevision,input){
  return mutate(d,expectedRevision,next=>{next.media=require('./media.cjs').addMedia(next.media||[],next.changeIds,input);});
@@ -213,4 +226,4 @@ function reviewDraft(d){
  }
  return {errors,canPublish:false,readyForPreview:errors.length===0};
 }
-module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,stageContribution,recordContributionReview,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};
+module.exports={releaseClassifications:Object.freeze([...classifications]),createDraft,validateDraft,editRelease,addChange,editChange,stageContribution,recordContributionReview,authorizeContribution,integrateContribution,addMedia,addClientFile,editClientFile,moveChange,previewTextImport,previewImport,acceptTextImport,reviewDraft,compareVersions,incrementVersion};

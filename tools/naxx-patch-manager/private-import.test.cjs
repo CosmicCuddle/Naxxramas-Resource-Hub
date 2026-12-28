@@ -72,3 +72,20 @@ test('canonical package transfer retains pending contributor source and does not
  assert.deepEqual(inspectSavedRevision(exportSavedRevision(saved).zip).draft,saved);
  assert.ok(m.reviewDraft(saved).errors.includes('Pending developer contributions require technical and owner review'));
 });
+
+test('transferred authorization history never authorizes integration in receiving workspace',t=>{
+ const store=fixture(t),c=require('./contribution-fixture.cjs').contribution();
+ c.dependencies=[];let d=m.stageContribution(m.createDraft({version:'99.0.0.0.1',title:'Synthetic authorization transfer',entryDate:'2026-12-28'}),0,JSON.stringify(c));
+ const row=d.contributions[0],identity={contributionId:row.contributionId,sourceSha256:row.sourceSha256};
+ d=m.recordContributionReview(d,1,{...identity,outcome:'technical-reviewed',note:'Synthetic findings',evidenceReferences:['Synthetic evidence']});
+ const authorization={...identity,ownerReference:'Synthetic original decision',verificationNote:'Synthetic original verification',evidenceReferences:['Synthetic evidence'],confirmed:true};
+ d=m.authorizeContribution(d,2,authorization);
+ const p=preparePackage(exportSavedRevision(d).zip,archive,store),saved=acceptPackage(p,store);
+ assert.deepEqual(saved.contributionApprovals,d.contributionApprovals);assert.equal(saved.draftRevision,0);
+ assert.throws(()=>m.integrateContribution(saved,0,{...identity,approvalIndex:0,confirmed:true}),/Fresh local/);
+ const fresh=m.authorizeContribution(saved,0,{...authorization,ownerReference:'Synthetic new local decision'});
+ assert.equal(fresh.contributionApprovals[1].transferCount,1);
+ const integrated=m.integrateContribution(fresh,1,{...identity,approvalIndex:1,confirmed:true});
+ assert.equal(integrated.changes.length,1);assert.equal(integrated.canPublish,false);
+ assert.deepEqual(inspectSavedRevision(exportSavedRevision(integrated).zip).draft,integrated);
+});
