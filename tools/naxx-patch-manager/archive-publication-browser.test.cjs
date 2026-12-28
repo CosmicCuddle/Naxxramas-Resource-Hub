@@ -53,13 +53,18 @@ test('native accepted website displays and searches a reviewed synthetic first r
     });
     const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
     const ready=async()=>page.locator('#unified-patch-preview').waitFor({state:'attached',timeout:90000});
+    async function checkLocalTarget(link,id){
+     const actual=new URL(await link.getAttribute('href'),page.url()),expected=new URL(page.url());
+     expected.hash=id;
+     assert.equal(actual.href,expected.href,'Link must retain exact origin, route, query and target');
+    }
     await page.goto(origin+prefix+'patches/#historical-1.0.6.8.4',{waitUntil:'domcontentloaded',timeout:90000});
     await page.waitForURL(u=>u.pathname===prefix+'patch-notes/',{timeout:90000});await ready();
     assert.equal(new URL(page.url()).hash,'#historical-1.0.6.8.4');
     assert.equal(await page.locator('#historical-1\\.0\\.6\\.8\\.4').count(),1);
     assert.equal(await page.locator('#unified-patch-preview article.card').count(),8);
     assert.equal(await page.locator('.unified-release-index a').count(),8);
-    assert.equal(await page.locator('.unified-release-index a').first().getAttribute('href'),'#'+releaseId);
+    await checkLocalTarget(page.locator('.unified-release-index a').first(),releaseId);
     assert.ok(await page.evaluate(()=>document.body.classList.contains('runeforged-steel-ui')));
     assert.equal(await page.locator('#unified-patch-preview .legacy-anchor').count(),341);
     assert.equal(await page.locator('#unified-patch-preview .unified-change-body > details').count(),11);
@@ -70,9 +75,9 @@ test('native accepted website displays and searches a reviewed synthetic first r
     assert.ok(!(await page.locator('#unified-patch-preview').textContent()).includes('PRIVATE ORIGINAL TEST MARKER'));
     await page.locator('#patch-query').fill('Synthetic archive beacon');
     assert.equal(await page.locator('#patch-results a').count(),1);
-    assert.equal(await page.locator('#patch-results a').first().getAttribute('href'),'#'+changeId);
+    await checkLocalTarget(page.locator('#patch-results a').first(),changeId);
     await page.locator('#patch-results a').first().click();
-    assert.equal(new URL(page.url()).hash,'#'+changeId);
+    await page.waitForURL(u=>u.origin===origin&&u.pathname===prefix+'patch-notes/'&&u.hash==='#'+changeId,{timeout:30000});
     await page.locator('#patch-query').fill('Wrack');
     assert.ok(await page.locator('#patch-results a').count()>0);
     await page.locator('#patch-clear').click();
