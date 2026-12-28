@@ -157,3 +157,37 @@ test('inbox refuses existing staged contributions, interrupted writes and corrup
  assert.throws(()=>store.listInbox());
  const dest=path.join(parent,'corrupt-backup');assert.throws(()=>store.backupTo(dest));assert.equal(fs.existsSync(dest),false);
 });
+
+test('inbox assignment uses one draft revision and preserves original submission across restart and backup',t=>{
+ const {root,parent,store}=fixture(t),source=JSON.stringify(require('./contribution-fixture.cjs').contribution());
+ const row=store.saveInbox(source),a=store.create(draft()),b=store.create(draft('1.0.7.0.1'));
+ assert.deepEqual(store.inboxAssignments(),[{row,assignment:null}]);
+ assert.throws(()=>store.assignInbox(row.contributionId,'a'.repeat(64),a.id,0),/conflict/);
+ assert.throws(()=>store.assignInbox(row.contributionId,row.sourceSha256,a.id,1),/conflict/);
+ assert.throws(()=>store.save(a.id,0,m.stageContribution(a,0,source)),/Duplicate/);
+ const assigned=store.assignInbox(row.contributionId,row.sourceSha256,a.id,0);
+ assert.equal(assigned.draftRevision,1);assert.deepEqual(assigned.contributions,[row]);assert.deepEqual(assigned.changes,a.changes);
+ assert.deepEqual(store.listInbox(),[row]);
+ assert.throws(()=>store.assignInbox(row.contributionId,row.sourceSha256,b.id,0),/Duplicate/);
+ assert.throws(()=>store.assignInbox(row.contributionId,row.sourceSha256,a.id,1),/Duplicate/);
+ const saved=store.save(a.id,1,m.editRelease(assigned,1,{title:'Edited after assignment'}));
+ assert.deepEqual(saved.contributions,[row]);
+ const expected=[{row,assignment:{draftId:a.id,version:a.version,draftRevision:2}}];
+ assert.deepEqual(openWorkspace(root).inboxAssignments(),expected);
+ const dest=path.join(parent,'assignment-backup');store.backupTo(dest);
+ assert.deepEqual(openWorkspace(dest).inboxAssignments(),expected);
+});
+test('restoring earlier revision unassigns without deleting source and conflicting restore is refused',t=>{
+ const {store}=fixture(t),row=store.saveInbox(JSON.stringify(require('./contribution-fixture.cjs').contribution())),a=store.create(draft()),b=store.create(draft('1.0.7.0.1'));
+ store.assignInbox(row.contributionId,row.sourceSha256,a.id,0);
+ store.restore(a.id,1,0);
+ assert.deepEqual(store.inboxAssignments(),[{row,assignment:null}]);
+ assert.deepEqual(store.readRevision(a.id,1).contributions,[row]);
+ store.restore(a.id,2,1);
+ assert.equal(store.inboxAssignments()[0].assignment.draftId,a.id);
+ store.restore(a.id,3,0);
+ store.assignInbox(row.contributionId,row.sourceSha256,b.id,0);
+ assert.throws(()=>store.restore(a.id,4,1),/Duplicate/);
+ assert.equal(store.load(a.id).draftRevision,4);assert.deepEqual(store.listInbox(),[row]);
+ assert.equal(store.inboxAssignments()[0].assignment.draftId,b.id);
+});

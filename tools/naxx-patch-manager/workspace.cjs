@@ -187,11 +187,40 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   check(rows.reduce((sum,r)=>sum+Buffer.byteLength(r.source,'utf8'),0)<=8*1024*1024,'Inbox size limit');
   return rows;
  }
- function ensureContributionAvailability(rows,exceptDraftId=null){
+ const sameContribution=(a,b)=>require('node:util').isDeepStrictEqual(a,b);
+ const collides=(a,b)=>a.contributionId===b.contributionId||a.sourceSha256===b.sourceSha256;
+ function ensureContributionAvailability(rows,exceptDraftId=null,allowedInboxRows=[]){
   if(!rows?.length)return;
-  const others=listInbox();
+  const inbox=listInbox(),others=[];
   for(const [id,revs] of inventory())if(id!==exceptDraftId)others.push(...(readRevision(id,revs.at(-1)).contributions||[]));
-  for(const row of rows)check(!others.some(x=>x.contributionId===row.contributionId||x.sourceSha256===row.sourceSha256),'Duplicate contribution in workspace');
+  for(const row of rows){
+   check(!others.some(x=>collides(x,row)),'Duplicate contribution in workspace');
+   for(const original of inbox.filter(x=>collides(x,row))){
+    check(sameContribution(original,row)&&allowedInboxRows.some(x=>sameContribution(x,row)),'Duplicate contribution in inbox; use explicit assignment');
+   }
+  }
+ }
+ function inboxAssignments(){
+  const rows=listInbox(),drafts=[];
+  for(const [id,revs] of inventory())drafts.push(readRevision(id,revs.at(-1)));
+  return rows.map(row=>{
+   const owners=drafts.filter(d=>(d.contributions||[]).some(x=>collides(x,row)));
+   check(owners.length<=1,'Duplicate contribution assignment; recovery review required');
+   const d=owners[0];
+   if(d)check(d.contributions.some(x=>sameContribution(x,row)),'Inbox assignment source mismatch');
+   return {row,assignment:d?{draftId:d.id,version:d.version,draftRevision:d.draftRevision}:null};
+  });
+ }
+ function assignInbox(id,sourceSha256,draftId,expectedRevision){
+  return locked(()=>{
+   const row=readInbox(id);
+   check(row.sourceSha256===sourceSha256,'Contribution source conflict');
+   const d=load(draftId);
+   check(d.draftRevision===expectedRevision,'Draft revision conflict');
+   const next=require('./draft-model.cjs').stageContribution(d,expectedRevision,row.source);
+   ensureContributionAvailability(next.contributions,draftId,[...(d.contributions||[]),row]);
+   return append(next);
+  });
  }
  function reviewInbox(source){
   const row=contributionModel.stageContribution([],source)[0];
@@ -250,7 +279,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(next[k]===current[k],'Immutable draft field: '+k);
    check(require('node:util').isDeepStrictEqual(next.historicalOrigin,current.historicalOrigin),'Immutable historical origin');
    check(require('node:util').isDeepStrictEqual(next.packageOrigins,current.packageOrigins),'Immutable package provenance');
-   ensureContributionAvailability(next.contributions,id);
+   ensureContributionAvailability(next.contributions,id,current.contributions||[]);
    return append(next);
   });
  }
@@ -272,7 +301,7 @@ function openWorkspace(location,{reservedVersions=[]}={}){
    for(const k of ['id','version','entryDate','publicationRevision','schemaVersion'])check(prior[k]===current[k],'Snapshot identity mismatch');
    check(require('node:util').isDeepStrictEqual(prior.historicalOrigin,current.historicalOrigin),'Snapshot historical origin mismatch');
    check(require('node:util').isDeepStrictEqual(prior.packageOrigins,current.packageOrigins),'Snapshot package provenance mismatch');
-   ensureContributionAvailability(prior.contributions,id);
+   ensureContributionAvailability(prior.contributions,id,prior.contributions||[]);
    prior.draftRevision=expectedRevision+1;
    return append(prior);
   });
@@ -331,6 +360,6 @@ function openWorkspace(location,{reservedVersions=[]}={}){
   verifyRoot();
   return {writeLocked:!!exists(lock),pendingFiles:fs.readdirSync(root).filter(x=>x.startsWith('.pending-')).length};
  }
- return Object.freeze({create,save,list,load,history,readRevision,restore,backupTo,recoveryStatus,getScratch,saveScratch,discardScratch,listInbox,reviewInbox,saveInbox});
+ return Object.freeze({create,save,list,load,history,readRevision,restore,backupTo,recoveryStatus,getScratch,saveScratch,discardScratch,listInbox,reviewInbox,saveInbox,inboxAssignments,assignInbox});
 }
 module.exports={openWorkspace};

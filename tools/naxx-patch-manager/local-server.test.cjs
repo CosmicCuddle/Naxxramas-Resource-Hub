@@ -377,3 +377,22 @@ test('unassigned inbox requires private review, rejects replay and rechecks dupl
  assert.equal((await request('/api/inbox-accept',{reviewId:r.reviewId})).res.status,409);
  assert.equal(store.listInbox().length,2);
 });
+
+test('inbox assignment is authenticated and exact revision bound without adding changes',async t=>{
+ const {request,login,store}=await fixture(t);
+ assert.equal((await request('/api/inbox-assign',{})).res.status,401);
+ await login();
+ const row=store.saveInbox(JSON.stringify(require('./contribution-fixture.cjs').contribution()));
+ const {data:a}=await request('/api/create',{version:'99.0.0.0.1',title:'Synthetic assignment',entryDate:'2026-12-28'});
+ const {data:b}=await request('/api/create',{version:'99.0.0.0.2',title:'Synthetic second draft',entryDate:'2026-12-28'});
+ const input={contributionId:row.contributionId,sourceSha256:row.sourceSha256,draftId:a.id,revision:0};
+ assert.equal((await request('/api/inbox-assign',{...input,revision:1})).res.status,409);
+ assert.equal((await request('/api/inbox-assign',{...input,approved:true})).res.status,400);
+ assert.equal((await request('/api/inbox-assign',input,{'Origin':'https://example.invalid'})).res.status,403);
+ const {res,data:saved}=await request('/api/inbox-assign',input);
+ assert.equal(res.status,200);assert.equal(saved.draftRevision,1);assert.deepEqual(saved.changes,[]);
+ assert.equal(saved.contributions[0].status,'pending-review');assert.equal(saved.review.canPublish,false);
+ assert.equal((await request('/api/inbox-assign',{...input,draftId:b.id})).res.status,409);
+ assert.deepEqual((await request('/api/inbox')).data.entries[0].assignment,{draftId:a.id,version:a.version,draftRevision:1});
+ assert.deepEqual(store.listInbox(),[row]);
+});

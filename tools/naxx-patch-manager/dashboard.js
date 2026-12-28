@@ -333,8 +333,27 @@ async function refreshInbox(){
  const data=await api('/api/inbox');el('inbox-list').replaceChildren();
  for(const row of data.entries){
   const detail=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('pre');
-  summary.textContent=row.contribution.contributorId+' — unassigned — pending review';
-  content.textContent=JSON.stringify(row,null,2);detail.append(summary,content);el('inbox-list').append(detail);
+  summary.textContent=row.contribution.contributorId+' — '+(row.assignment?'assigned to '+row.assignment.version:'unassigned')+' — pending review';
+  content.textContent=JSON.stringify(row,null,2);detail.append(summary,content);
+  if(!row.assignment&&data.drafts.length){
+   const label=document.createElement('label'),select=document.createElement('select');
+   select.setAttribute('aria-label','Destination patch for '+row.contribution.contributionId);
+   label.textContent='Assign to saved patch (pending review only)';
+   const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Choose patch';select.append(placeholder);
+   for(const target of data.drafts){
+    const option=document.createElement('option');option.value=target.id;option.textContent=target.version+' — '+target.title+' (revision '+target.draftRevision+')';select.append(option);
+   }
+   label.append(select);detail.append(label);
+   button(detail,'Assign pending contribution',async()=>{
+    if(!inboxOpen||el('inbox-source').value.trim())throw Error('Save or discard the unsaved submission before assigning.');
+    const target=data.drafts.find(d=>d.id===select.value);
+    if(!target)throw Error('Choose the destination patch first.');
+    const saved=await api('/api/inbox-assign',{contributionId:row.contribution.contributionId,sourceSha256:row.sourceSha256,draftId:target.id,revision:target.draftRevision});
+    await api('/api/inbox-cancel',{});closeInbox();
+    show(saved);await dashboard();status('Contribution assigned as pending review. Player-facing changes unchanged.');
+   });
+  }
+  el('inbox-list').append(detail);
  }
  if(!data.entries.length)el('inbox-list').textContent='No unassigned submissions.';
 }

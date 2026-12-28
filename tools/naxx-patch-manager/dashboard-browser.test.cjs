@@ -386,4 +386,18 @@ test('private ZIP review and import in browser is explicit and refuses duplicate
  await page.locator('#package-file').setInputFiles(file);await page.locator('#review-package').click();
  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('duplicate version'));
  assert.equal(store.list().length,1);assert.deepEqual(unexpected,[]);
+ const original=store.listInbox()[0],beforeAssignment=store.load(d.id);
+ await page.locator('#open-inbox').click();
+ await page.getByLabel('Destination patch for '+original.contributionId).selectOption(d.id);
+ await page.getByRole('button',{name:'Assign pending contribution',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Contribution assigned as pending review'));
+ assert.equal(store.load(d.id).draftRevision,beforeAssignment.draftRevision+1);
+ assert.deepEqual(store.load(d.id).changes,beforeAssignment.changes);
+ assert.deepEqual(store.load(d.id).contributions.at(-1),original);
+ await page.locator('#open-inbox').click();
+ assert.ok((await page.locator('#inbox-list').innerText()).includes('assigned to '+d.version));
+ assert.equal(await page.getByRole('button',{name:'Assign pending contribution',exact:true}).count(),0);
+ await page.locator('#close-inbox').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Inbox closed'));
+ assert.deepEqual(store.listInbox(),[original]);assert.deepEqual(unexpected,[]);
 });

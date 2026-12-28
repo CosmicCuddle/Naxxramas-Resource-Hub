@@ -75,7 +75,7 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
    if(req.method==='GET'&&req.url==='/api/session')return respond(res,200,{ok:true,remainingMs:Math.max(0,activeSession.expires-Date.now())});
    if(req.method==='POST'&&req.url==='/api/logout'){session=null;return respond(res,200,{ok:true},{'Set-Cookie':cookieName+'=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'});}
    if(req.method==='GET'&&req.url==='/api/inbox'){
-    return respond(res,200,{entries:store.listInbox().map(row=>({status:row.status,sourceSha256:row.sourceSha256,contribution:require('./contributions.cjs').parseContribution(row.source).contribution}))});
+    return respond(res,200,{drafts:store.list(),entries:store.inboxAssignments().map(({row,assignment})=>({status:row.status,sourceSha256:row.sourceSha256,assignment,contribution:require('./contributions.cjs').parseContribution(row.source).contribution}))});
    }
    if(req.method==='POST'&&req.url==='/api/inbox-review'){
     delete activeSession.inboxReview;
@@ -91,6 +91,11 @@ async function startLocalManager({store,archive,port=0,sessionMs=30*60*1000}){
     delete activeSession.inboxReview;
     const row=store.saveInbox(review.source);
     return respond(res,201,{status:row.status,sourceSha256:row.sourceSha256,contribution:require('./contributions.cjs').parseContribution(row.source).contribution,canPublish:false});
+   }
+   if(req.method==='POST'&&req.url==='/api/inbox-assign'){
+    const body=await authenticatedBody();strictObject(body,['contributionId','sourceSha256','draftId','revision']);
+    if(typeof body.contributionId!=='string'||!uuid.test(body.contributionId)||typeof body.draftId!=='string'||!uuid.test(body.draftId)||typeof body.sourceSha256!=='string'||!/^[a-f0-9]{64}$/.test(body.sourceSha256)||!Number.isSafeInteger(body.revision)||body.revision<0)throw Error('Invalid assignment identity');
+    return respond(res,200,view(store.assignInbox(body.contributionId,body.sourceSha256,body.draftId,body.revision)));
    }
    if(req.method==='POST'&&req.url==='/api/inbox-cancel'){
     const body=await authenticatedBody();strictObject(body,[]);
