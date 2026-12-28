@@ -16,7 +16,7 @@ test('accepted live archive candidate preserves original code and historical tar
  assert.equal(result.manifest.historicalReleaseCount,7);assert.ok(result.manifest.historicalAnchorCount>300);
  assert.deepEqual(result.files.map(f=>f.path),['patch-notes/preview.js','patch-notes/presentation.js']);
  assert.deepEqual(result,prepareArchiveReview(d,a));
- const boundaries=[['const inputs=','; if(typeof __naxxPatchSearchData'],[',archive=',';const injectGlobalSearch=']];
+ const boundaries=[['const inputs=','; if(typeof __naxxPatchSearchData'],['}),archive=',';const injectGlobalSearch=']];
  for(let i=0;i<2;i++){
   const f=result.files[i],old=cp.execFileSync('git',['show',LIVE+':'+f.path],{encoding:'utf8',maxBuffer:32*1024*1024});
   const prior=splitPayload(old,...boundaries[i]),next=splitPayload(f.text,...boundaries[i]);
@@ -36,4 +36,13 @@ test('archive review refuses stale approval or unreviewed release',()=>{
  assert.throws(()=>prepareArchiveReview(m.editRelease(d,d.draftRevision,{title:'Changed'}),a),/changed/);
  assert.throws(()=>prepareArchiveReview(d,{...a,confirmed:false}),/Explicit/);
  assert.throws(()=>splitPayload('x','const inputs=',';'),/boundary/);
+});
+
+// The generated presentation contains other archive parameters in function defaults.
+test('payload boundary distinguishes the top-level archive assignment from function parameters',()=>{
+ const source='(function(){const helper=(function(){return 1;}),archive={"x":1};const injectGlobalSearch=(function f(html,archive=data()){return html;});})();';
+ assert.throws(()=>splitPayload(source,',archive=',';const injectGlobalSearch='),/boundary/);
+ const parsed=splitPayload(source,'}),archive=',';const injectGlobalSearch=');
+ assert.deepEqual(parsed.value,{x:1});
+ assert.equal(parsed.before+JSON.stringify(parsed.value)+parsed.after,source);
 });

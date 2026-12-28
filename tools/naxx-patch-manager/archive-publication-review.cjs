@@ -34,7 +34,7 @@ function prepareArchiveReview(d,approval){
  const reviewed=verifyReview(d,baseline,approval),candidate=prepareCandidate(d,baseline);
  const originals=paths.map(readLiveAsset);
  const preview=splitPayload(originals[0],'const inputs=','; if(typeof __naxxPatchSearchData');
- const presentation=splitPayload(originals[1],',archive=',';const injectGlobalSearch=');
+ const presentation=splitPayload(originals[1],'}),archive=',';const injectGlobalSearch=');
  // Refuse a stale generator or divergent live trial. Do not silently reconstruct
  // or overwrite historical records if the pinned deployed assets disagree.
  assert.deepEqual(preview.value,{html:render(original)},'Accepted preview differs from audited archive');
