@@ -90,3 +90,36 @@ test('backup refuses stale heads, nested destinations, incomplete files and inte
  assert.equal(fs.existsSync(dest),false);
  assert.deepEqual(j.read(reserved.head),reserved);
 });
+
+
+const {validateSnapshot,materializeSnapshot}=require('./publication-journal.cjs');
+test('portable journal snapshot round trip preserves exact records and blocks duplicate announcements',t=>{
+ const p=root(t),j=createJournal(p),f=fixture(),published=j.appendPublication(genesis,f.record),reserved=j.reserveAnnouncement(published.head,f.approval),finished=j.finishAnnouncement(reserved.head,reserved.ledger[0].key,'uncertain','Synthetic interruption');
+ const exported=j.exportSnapshot(finished.head);
+ assert.equal(exported.manifest.sequence,3);assert.equal(exported.files.length,4);
+ const restored=path.join(path.dirname(p),'materialized');
+ // Simulate independent Git blob reads, not a shared local object.
+ const transferred=JSON.parse(JSON.stringify(exported));
+ const result=materializeSnapshot(transferred,finished.head,exported.manifestSha256,restored);
+ assert.equal(result.canAnnounce,false);assert.equal(result.head,finished.head);
+ const reopened=openJournal(restored);assert.deepEqual(reopened.read(finished.head),finished);
+ assert.deepEqual(reopened.exportSnapshot(finished.head),exported);
+ assert.throws(()=>reopened.reserveAnnouncement(finished.head,f.approval),/Duplicate/);
+ assert.throws(()=>materializeSnapshot(transferred,finished.head,exported.manifestSha256,restored),/already exists/);
+ assert.deepEqual(j.read(finished.head),finished);
+});
+test('portable snapshot rejects stale trusted head, tampering and unsafe paths before materialization',t=>{
+ const p=root(t),j=createJournal(p),f=fixture(),published=j.appendPublication(genesis,f.record);
+ const snapshot=j.exportSnapshot(published.head),dest=path.join(path.dirname(p),'refused');
+ assert.throws(()=>j.exportSnapshot(genesis),/head conflict/);
+ assert.throws(()=>materializeSnapshot(snapshot,genesis,snapshot.manifestSha256,dest),/head or format/);
+ assert.throws(()=>materializeSnapshot(snapshot,published.head,'a'.repeat(64),dest),/External manifest/);
+ const corrupt=structuredClone(snapshot);corrupt.files[1].text+=' ';
+ assert.throws(()=>materializeSnapshot(corrupt,published.head,snapshot.manifestSha256,dest),/manifest or bytes/);
+ const traversal=structuredClone(snapshot);traversal.files[1].name='../escape.json';
+ assert.throws(()=>validateSnapshot(traversal,published.head,snapshot.manifestSha256),/Unexpected snapshot file/);
+ assert.equal(fs.existsSync(dest),false);
+ fs.mkdirSync(path.join(path.dirname(p),'.git'));
+ assert.throws(()=>materializeSnapshot(snapshot,published.head,snapshot.manifestSha256,dest),/Git checkout/);
+ assert.equal(fs.existsSync(dest),false);
+});

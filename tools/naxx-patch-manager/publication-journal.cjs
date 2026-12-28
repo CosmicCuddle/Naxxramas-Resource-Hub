@@ -56,6 +56,53 @@ function createJournal(root){
  syncDirectory(path.dirname(root));
  return openJournal(root);
 }
+const bytesHash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const snapshotNames=sequence=>['genesis.json',...Array.from({length:sequence},(_,i)=>String(i+1).padStart(6,'0')+'.json')];
+// Transport representation: one UTF-8 Git blob per journal file plus a
+// manifest. No network, credentials, remote ref writes or implicit trust.
+function makeSnapshot(head,sequence,files){
+ const manifest={format:1,head,sequence,files:files.map(f=>({name:f.name,bytes:Buffer.byteLength(f.text,'utf8'),sha256:bytesHash(Buffer.from(f.text,'utf8'))}))};
+ return {manifest,manifestSha256:hash(manifest),files};
+}
+function validateSnapshot(snapshot,expectedHead,expectedManifest){
+ assert.ok(hex(expectedHead,64)&&hex(expectedManifest,64),'External head and manifest digest required');
+ assert.ok(exact(snapshot,['manifest','manifestSha256','files']),'Invalid journal snapshot');
+ const m=snapshot.manifest;
+ assert.ok(exact(m,['format','head','sequence','files'])&&m.format===1&&m.head===expectedHead&&Number.isSafeInteger(m.sequence)&&m.sequence>=0&&m.sequence<=maxEvents,'Snapshot head or format mismatch');
+ assert.ok(Array.isArray(snapshot.files)&&snapshot.files.length===m.sequence+1,'Snapshot file count mismatch');
+ const names=snapshotNames(m.sequence);let size=0;
+ for(let i=0;i<names.length;i++){
+  const f=snapshot.files[i];
+  assert.ok(exact(f,['name','text'])&&f.name===names[i]&&typeof f.text==='string','Unexpected snapshot file');
+  const n=Buffer.byteLength(f.text,'utf8');size+=n;
+  assert.ok(n<=maxFile&&size<=maxTotal+maxFile,'Snapshot exceeds journal bounds');
+  JSON.parse(f.text);
+ }
+ const canonical=makeSnapshot(m.head,m.sequence,snapshot.files);
+ assert.deepEqual(snapshot,canonical,'Snapshot manifest or bytes mismatch');
+ assert.equal(canonical.manifestSha256,expectedManifest,'External manifest digest mismatch');
+ return canonical;
+}
+function materializeSnapshot(snapshot,expectedHead,expectedManifest,destination){
+ const verified=validateSnapshot(snapshot,expectedHead,expectedManifest);
+ verifyPath(destination);assert.ok(!exists(destination),'Snapshot destination already exists');
+ fs.mkdirSync(destination,{mode:0o700});directory(destination);
+ const marker=path.join(destination,'.snapshot-incomplete');
+ writeNew(destination,'.snapshot-incomplete',{expectedHead,expectedManifest});
+ for(const f of verified.files){
+  const target=path.join(destination,f.name),bytes=Buffer.from(f.text,'utf8'),fd=fs.openSync(target,'wx',0o600);
+  try{fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+  assert.ok(fs.readFileSync(target).equals(bytes),'Snapshot copy mismatch');
+ }
+ syncDirectory(destination);fs.unlinkSync(marker);syncDirectory(destination);syncDirectory(path.dirname(destination));
+ try{
+  const restored=openJournal(destination).read(expectedHead);
+  assert.equal(restored.sequence,verified.manifest.sequence,'Snapshot sequence mismatch');
+  return {head:restored.head,sequence:restored.sequence,manifestSha256:expectedManifest,canPublish:false,canAnnounce:false};
+ }catch(e){
+  writeNew(destination,'.snapshot-incomplete',{expectedHead,expectedManifest});throw e;
+ }
+}
 function openJournal(root){
  directory(root);
  const lock=path.join(root,'.write-lock');
@@ -201,8 +248,25 @@ function openJournal(root){
    }
   }finally{fs.rmdirSync(lock);}
  }
+ function exportSnapshot(expectedHead){
+  directory(root);
+  try{fs.mkdirSync(lock,{mode:0o700});}catch(e){if(e.code==='EEXIST')throw Error('Journal locked; interrupted writer requires review');throw e;}
+  try{
+   const state=scan({underLock:true});
+   assert.ok(hex(expectedHead,64)&&state.head===expectedHead,'Journal head conflict; review recovery evidence');
+   const files=snapshotNames(state.sequence).map(name=>{
+    const p=path.join(root,name),original=readFile(p),bytes=fs.readFileSync(p),text=bytes.toString('utf8');
+    assert.ok(Buffer.from(text,'utf8').equals(bytes),'Journal must contain valid UTF-8');
+    assert.equal(bytes.length,original.size);assert.deepEqual(JSON.parse(text),original.value);
+    return {name,text};
+   });
+   assert.deepEqual(scan({underLock:true}),state,'Source changed during snapshot');
+   const snapshot=makeSnapshot(state.head,state.sequence,files);
+   return validateSnapshot(snapshot,expectedHead,snapshot.manifestSha256);
+  }finally{fs.rmdirSync(lock);}
+ }
  // Inspection is read-only and explicitly not proof that a restored journal is
  // complete. Mutations require an externally retained expected head.
- return {inspect:()=>scan(),read,backup,appendPublication,reserveAnnouncement,reservePlannedAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
+ return {inspect:()=>scan(),read,backup,exportSnapshot,appendPublication,reserveAnnouncement,reservePlannedAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
 }
-module.exports={createJournal,openJournal,genesis};
+module.exports={createJournal,openJournal,genesis,validateSnapshot,materializeSnapshot};
