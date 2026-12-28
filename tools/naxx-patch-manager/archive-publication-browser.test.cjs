@@ -76,8 +76,17 @@ test('native accepted website displays and searches a reviewed synthetic first r
     await page.locator('#patch-query').fill('Synthetic archive beacon');
     assert.equal(await page.locator('#patch-results a').count(),1);
     await checkLocalTarget(page.locator('#patch-results a').first(),changeId);
+    // Require the focused query to retain its result during blur and a real click.
+    assert.equal(await page.locator('#patch-query').evaluate(el=>el===document.activeElement),true);
+    await page.evaluate(()=>{const link=document.querySelector('#patch-results a');window.__naxxClickedResult=link;});
     await page.locator('#patch-results a').first().click();
+    assert.equal(await page.evaluate(()=>window.__naxxClickedResult===document.querySelector('#patch-results a')),true,'Search result was replaced during click');
     await page.waitForURL(u=>u.origin===origin&&u.pathname===prefix+'patch-notes/'&&u.hash==='#'+changeId,{timeout:30000});
+    await page.locator('#patch-category').selectOption('general');
+    assert.equal(await page.locator('#patch-results a').count(),1);
+    await page.locator('#patch-update-type').selectOption('server');
+    assert.equal(await page.locator('#patch-results a').count(),1);
+    await page.locator('#patch-clear').click();
     await page.locator('#patch-query').fill('Wrack');
     assert.ok(await page.locator('#patch-results a').count()>0);
     await page.locator('#patch-clear').click();

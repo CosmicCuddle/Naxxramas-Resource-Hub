@@ -34,7 +34,7 @@ function mount(root,data,matchChanges){
   }
   get('patch-more').hidden=matches.length<=limit;
  }
- panel.addEventListener('input',()=>refresh());panel.addEventListener('change',()=>refresh());
+ panel.addEventListener('input',event=>{if(event.target===get('patch-query'))refresh();});panel.addEventListener('change',event=>{if(event.target.tagName==='SELECT')refresh();});
  get('patch-more').addEventListener('click',()=>{limit+=20;refresh(false);});
  get('patch-clear').addEventListener('click',()=>{
   get('patch-query').value='';get('patch-scope').value='archive';get('patch-version').value=defaultVersion;

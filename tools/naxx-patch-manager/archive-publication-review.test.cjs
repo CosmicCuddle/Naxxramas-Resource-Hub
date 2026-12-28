@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),cp=require('node:child_process');
-const m=require('./draft-model.cjs'),{loadArchive}=require('./historical-adapter.cjs'),{prepareCandidate}=require('./publication-review.cjs'),{prepareArchiveReview,splitPayload,LIVE}=require('./archive-publication-review.cjs');
+const m=require('./draft-model.cjs'),{loadArchive}=require('./historical-adapter.cjs'),{prepareCandidate}=require('./publication-review.cjs'),{prepareArchiveReview,splitPayload,repairSearchHandlers,LIVE}=require('./archive-publication-review.cjs');
 const {matchChanges}=require('../website-revamp/change-search.cjs');
 const baseline={sourceCommit:LIVE,publishedVersions:loadArchive().approved.releases.map(r=>r.version)};
 function fixture(){
@@ -20,7 +20,7 @@ test('accepted live archive candidate preserves original code and historical tar
  for(let i=0;i<2;i++){
   const f=result.files[i],old=cp.execFileSync('git',['show',LIVE+':'+f.path],{encoding:'utf8',maxBuffer:32*1024*1024});
   const prior=splitPayload(old,...boundaries[i]),next=splitPayload(f.text,...boundaries[i]);
-  assert.equal(prior.before,next.before);assert.equal(prior.after,next.after);assert.notEqual(f.baselineSha256,f.candidateSha256);
+  assert.equal(prior.before,next.before);assert.equal(i===0?repairSearchHandlers(prior.after):prior.after,next.after);assert.notEqual(f.baselineSha256,f.candidateSha256);
   assert.ok(!f.text.includes('PRIVATE ORIGINAL MARKER'));assert.ok(!f.text.includes('Synthetic review"'));new vm.Script(f.text);
  }
  const p=splitPayload(result.files[0].text,...boundaries[0]).value.html;
@@ -45,4 +45,12 @@ test('payload boundary distinguishes the top-level archive assignment from funct
  const parsed=splitPayload(source,'}),archive=',';const injectGlobalSearch=');
  assert.deepEqual(parsed.value,{x:1});
  assert.equal(parsed.before+JSON.stringify(parsed.value)+parsed.after,source);
+});
+
+test('search handler correction is exact and refuses missing or repeated markers',()=>{
+ const before="panel.addEventListener('input',()=>refresh());panel.addEventListener('change',()=>refresh());",after="panel.addEventListener('input',event=>{if(event.target===get('patch-query'))refresh();});panel.addEventListener('change',event=>{if(event.target.tagName==='SELECT')refresh();});";
+ assert.equal(repairSearchHandlers('prefix'+before+'suffix'),'prefix'+after+'suffix');
+ assert.throws(()=>repairSearchHandlers('unknown'),/Unexpected/);
+ assert.throws(()=>repairSearchHandlers(before+before),/Unexpected/);
+ assert.ok(require('node:fs').readFileSync(require('node:path').join(__dirname,'../website-revamp/search-controls.cjs'),'utf8').includes(after));
 });

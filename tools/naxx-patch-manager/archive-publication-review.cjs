@@ -18,6 +18,14 @@ function splitPayload(text,start,end){
  return {before:text.slice(0,i),value:JSON.parse(text.slice(i,j)),after:text.slice(j)};
 }
 function replacePayload(parts,value){return parts.before+encode(value)+parts.after;}
+// The accepted browser wrapper refreshes on text blur as well as input,
+// removing a clicked search result before navigation. Apply exactly one
+// reviewed event-handler correction, preserving all other wrapper bytes.
+function repairSearchHandlers(text){
+ const before="panel.addEventListener('input',()=>refresh());panel.addEventListener('change',()=>refresh());",after="panel.addEventListener('input',event=>{if(event.target===get('patch-query'))refresh();});panel.addEventListener('change',event=>{if(event.target.tagName==='SELECT')refresh();});";
+ assert.equal(text.split(before).length,2,'Unexpected accepted search handler');
+ return text.replace(before,()=>after);
+}
 function anchors(html){
  const ids=[...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]),set=new Set(ids);
  assert.equal(ids.length,set.size,'Duplicate archive target');
@@ -56,9 +64,9 @@ function prepareArchiveReview(d,approval){
   assert.deepEqual(search[group].filter(r=>r[key]!==p.releaseId),presentation.value[group],'Historical search changed');
  }
  for(const row of [...search.changes,...search.records])assert.ok(newIds.has(row.target),'Search target missing');
- const outputs=[replacePayload(preview,{html}),replacePayload(presentation,search)];
+ const outputs=[repairSearchHandlers(replacePayload(preview,{html})),replacePayload(presentation,search)];
  const files=paths.map((file,i)=>({path:file,baselineSha256:sha(originals[i]),candidateSha256:sha(outputs[i]),text:outputs[i]}));
- const manifest={sourceCommit:LIVE,reviewedCandidateSha256:reviewed.candidateSha256,releaseId:p.releaseId,version:p.version,historicalReleaseCount:original.releases.length,historicalAnchorCount:oldIds.size,files:files.map(({text,...entry})=>entry)};
+ const manifest={sourceCommit:LIVE,reviewedCandidateSha256:reviewed.candidateSha256,releaseId:p.releaseId,version:p.version,historicalReleaseCount:original.releases.length,historicalAnchorCount:oldIds.size,wrapperChanges:['preview.js: separate text input from select change to preserve search result clicks'],files:files.map(({text,...entry})=>entry)};
  return {manifest,manifestSha256:sha(JSON.stringify(manifest)),files,canPublish:false,canAnnounce:false};
 }
-module.exports={prepareArchiveReview,splitPayload,LIVE};
+module.exports={prepareArchiveReview,splitPayload,repairSearchHandlers,LIVE};
