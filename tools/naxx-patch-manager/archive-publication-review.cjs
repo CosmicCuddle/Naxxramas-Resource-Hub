@@ -47,9 +47,10 @@ function acceptedArchive(){
  assert.deepEqual(presentation.value,normalized(indexDisplay(original)),'Accepted search differs from audited archive');
  return {archive,original,originals,preview,presentation};
 }
-function prepareArchiveReview(d,approval){
- const {original,originals,preview,presentation}=acceptedArchive();
- const baseline={sourceCommit:LIVE,publishedVersions:original.releases.map(r=>r.version)};
+function buildArchiveReview(d,approval,state){
+ const {original,originals,preview,presentation,sourceCommit,searchRepaired}=state;
+ const baseline={sourceCommit,publishedVersions:original.releases.map(r=>r.version)};
+ assert.deepEqual(preview.value,{html:render(original)},'Baseline preview mismatch');
  const reviewed=verifyReview(d,baseline,approval),candidate=prepareCandidate(d,baseline);
  const p=candidate.publicContent,sections=p.changes.map(c=>({id:c.id,heading:c.title,text:c.description}));
  const release={releaseId:p.releaseId,version:p.version,dates:[p.entryDate],records:[{id:'draft-record-'+d.id,indexId:'draft-index-'+d.id,title:p.title,section:null,sections,index:sections.map(c=>({label:c.heading,displayTarget:c.id})),aliases:[],reviewDestinations:[],downloads:[]}]};
@@ -70,12 +71,23 @@ function prepareArchiveReview(d,approval){
  }
  for(const group of ['changes','records','releases']){
   const key=group==='releases'?'id':'releaseId';
-  assert.deepEqual(search[group].filter(r=>r[key]!==p.releaseId),presentation.value[group],'Historical search changed');
+  const previous=search[group].filter(r=>r[key]!==p.releaseId);
+  if(!searchRepaired)assert.deepEqual(previous,presentation.value[group],'Historical search changed');
+  else {
+   // Previous reviewed classifications and heading-only global search terms
+   // are not reconstructed by the historical index generator.
+   const identity=r=>group==='changes'?[r.releaseId,r.target]:group==='records'?[r.releaseId,r.recordId,r.target]:[r.id,r.version];
+   assert.deepEqual(previous.map(identity),presentation.value[group].map(identity),'Prior search identity changed');
+   search[group]=[...search[group].filter(r=>r[key]===p.releaseId),...structuredClone(presentation.value[group])];
+  }
  }
  for(const row of [...search.changes,...search.records])assert.ok(newIds.has(row.target),'Search target missing');
- const outputs=[repairSearchHandlers(replacePayload(preview,{html})),replacePayload(presentation,search)];
+ const outputs=[searchRepaired?replacePayload(preview,{html}):repairSearchHandlers(replacePayload(preview,{html})),replacePayload(presentation,search)];
  const files=paths.map((file,i)=>({path:file,baselineSha256:sha(originals[i]),candidateSha256:sha(outputs[i]),text:outputs[i]}));
- const manifest={sourceCommit:LIVE,reviewedCandidateSha256:reviewed.candidateSha256,releaseId:p.releaseId,version:p.version,historicalReleaseCount:original.releases.length,historicalAnchorCount:oldIds.size,wrapperChanges:['preview.js: separate text input from select change to preserve search result clicks'],files:files.map(({text,...entry})=>entry)};
- return {manifest,manifestSha256:sha(JSON.stringify(manifest)),files,canPublish:false,canAnnounce:false};
+ const manifest={sourceCommit,reviewedCandidateSha256:reviewed.candidateSha256,releaseId:p.releaseId,version:p.version,historicalReleaseCount:original.releases.length,historicalAnchorCount:oldIds.size,wrapperChanges:searchRepaired?[]:['preview.js: separate text input from select change to preserve search result clicks'],files:files.map(({text,...entry})=>entry)};
+ return {result:{manifest,manifestSha256:sha(JSON.stringify(manifest)),files,canPublish:false,canAnnounce:false},projection};
 }
-module.exports={prepareArchiveReview,acceptedArchive,splitPayload,replacePayload,repairSearchHandlers,anchors,LIVE};
+function prepareArchiveReview(d,approval){
+ return buildArchiveReview(d,approval,{...acceptedArchive(),sourceCommit:LIVE,searchRepaired:false}).result;
+}
+module.exports={prepareArchiveReview,buildArchiveReview,acceptedArchive,splitPayload,replacePayload,repairSearchHandlers,anchors,LIVE};

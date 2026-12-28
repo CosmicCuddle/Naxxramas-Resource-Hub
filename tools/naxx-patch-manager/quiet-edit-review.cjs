@@ -10,7 +10,7 @@ const sha=t=>createHash('sha256').update(t,'utf8').digest('hex');
 const hash=x=>sha(JSON.stringify(x));
 const normalized=x=>JSON.parse(JSON.stringify(x));
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-function prepareQuietEdit(d){
+function buildQuietEdit(d){
  validateDraft(d);
  assert.ok(d.historicalOrigin&&d.publicationRevision===0,'Historical baseline edit required');
  const {archive,original,originals,preview,presentation}=acceptedArchive();
@@ -80,12 +80,13 @@ function prepareQuietEdit(d){
  const outputs=[repairSearchHandlers(replacePayload(preview,{html})),replacePayload(presentation,search)];
  const files=['patch-notes/preview.js','patch-notes/presentation.js'].map((file,i)=>({path:file,baselineSha256:sha(originals[i]),candidateSha256:sha(outputs[i]),text:outputs[i]}));
  const manifest={operation:'historical-edit',announcement:'suppressed-historical',sourceCommit:LIVE,releaseId:origin.releaseId,version:d.version,dates:[...origin.dates],draftRevision:d.draftRevision,privateDraftSha256:hash(d),changedTargets:changed,addedTargets:added,files:files.map(({text,...entry})=>entry)};
- return {manifest,manifestSha256:hash(manifest),files,canPublish:false,canAnnounce:false};
+ return {result:{manifest,manifestSha256:hash(manifest),files,canPublish:false,canAnnounce:false},projection};
 }
+function prepareQuietEdit(d){return buildQuietEdit(d).result;}
 function verifyQuietEdit(d,approval){
  assert.ok(approval&&Object.keys(approval).length===3&&approval.confirmed===true&&typeof approval.ownerReference==='string'&&approval.ownerReference.trim()&&approval.ownerReference.length<=1000,'Explicit quiet edit review reference required');
  const candidate=prepareQuietEdit(d);
  assert.equal(approval.manifestSha256,candidate.manifestSha256,'Quiet edit changed; obtain fresh review');
  return candidate;
 }
-module.exports={prepareQuietEdit,verifyQuietEdit};
+module.exports={prepareQuietEdit,verifyQuietEdit,buildQuietEdit};
