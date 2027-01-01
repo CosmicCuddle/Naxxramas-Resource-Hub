@@ -1,12 +1,12 @@
-name: Website Revamp integrated performance and search review
+name: Website Revamp integrated performance and search review — corrected
 on:
   push:
-    branches: [dev/website-performance-validation]
+    branches: [dev/website-performance-validation-02]
 permissions:
   contents: read
 jobs:
   checks:
-    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/dev/website-performance-validation'
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/dev/website-performance-validation-02'
     strategy:
       fail-fast: false
       matrix:
