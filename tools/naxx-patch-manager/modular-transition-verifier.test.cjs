@@ -30,7 +30,7 @@ function fixture(){
   if(!map.has(p))return new Response(null,{status:404});
   return new Response(corrupt===p?Buffer.from('altered'):map.get(p));
  }
- return {review,input,fetcher,controls,mediaPath,dependency,originals};
+ return {review,input,fetcher,controls,mediaPath,dependency,originals,successor};
 }
 test('exact transition independently checks text, binary and native dependency bytes',async()=>{
  const f=fixture(),r=await verifyUsing(f.review,f.input,f.fetcher);
@@ -57,4 +57,18 @@ test('refuses altered binaries, original native dependencies and existing immuta
   f=>{f.originals.set(f.mediaPath,Buffer.from('unexpected'));},
   f=>{f.controls.corruptPrior='patch-notes/preview.js';}
  ]){const f=fixture();change(f);await assert.rejects(verifyUsing(f.review,f.input,f.fetcher));}
+});
+
+test('subsequent publication verifies retained immutable files without permitting their replacement',async()=>{
+ const f=fixture(),m=f.review.manifest,bytes=Buffer.from('older release payload'),digest=sha(bytes),path='patch-notes/data/releases/historical-1.0.6.7.'+digest+'.json';
+ f.originals.set(path,bytes);f.successor.set(path,bytes);
+ m.operation='edit';m.announcement='suppressed-edit';m.afterArchiveSha256='f'.repeat(64);
+ m.retained=[{path,sha256:digest}];m.inventory=[...m.inventory,...m.retained].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+ f.review.manifestSha256=sha(JSON.stringify(m));f.input.assetApproval.manifestSha256=f.review.manifestSha256;
+ const accepted=await verifyUsing(f.review,f.input,f.fetcher);
+ assert.ok(accepted.evidence.observedFiles.some(x=>x.path===path&&x.sha256===digest));
+ f.controls.corruptLive=path;
+ await assert.rejects(verifyUsing(f.review,f.input,f.fetcher),/Live asset differs/);
+ f.controls.corruptLive=null;f.controls.info.files.push({filename:path,status:'modified'});
+ await assert.rejects(verifyUsing(f.review,f.input,f.fetcher),/Unexpected source diff/);
 });
