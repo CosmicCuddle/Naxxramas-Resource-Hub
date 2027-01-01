@@ -10,7 +10,7 @@ function splitPublicArchive(html,data){
  assert.ok(html.endsWith(end),'Unexpected archive ending');
  const at=html.indexOf(start)+start.length,prefix=html.slice(0,at),body=html.slice(at,-end.length);
  const starts=data.releases.map(r=>{
-  assert.ok(/^[a-zA-Z0-9_-]+$/.test(r.id),'Invalid release identity');
+  assert.ok(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(r.id),'Invalid release identity');
   const marker='<section id="'+r.id+'">';
   assert.equal(body.split(marker).length,2,'Missing or duplicate release boundary');
   const pos=body.indexOf(marker),prior=body.slice(0,pos),year=/<h2 class="unified-year-heading">[^<]*<\/h2>$/.exec(prior);
@@ -21,7 +21,7 @@ function splitPublicArchive(html,data){
  const anchors=Object.create(null),parts=[],files=[];
  const remember=(text,release)=>{
   for(const m of text.matchAll(/ id="([^"]+)"/g)){
-   const id=m[1];assert.ok(/^[a-zA-Z0-9_-]+$/.test(id)&&!Object.hasOwn(anchors,id),'Invalid or duplicate anchor');
+   const id=m[1];assert.ok(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(id)&&!Object.hasOwn(anchors,id),'Invalid or duplicate anchor');
    anchors[id]=release;
   }
  };
