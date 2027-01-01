@@ -20,7 +20,7 @@ function replaceOnce(text,before,after){
  return text.replace(before,()=>after);
 }
 function decodeImage(value){
- const match=/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+ const match=/^data:image\/(png|jpeg|webp|gif|avif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
  assert.ok(match,'Unsupported embedded image');
  const [,type,encoded]=match,bytes=Buffer.from(encoded,'base64');
  assert.ok(bytes.length>0&&bytes.length<=16*1024*1024&&bytes.toString('base64')===encoded,'Invalid image encoding');
@@ -28,7 +28,8 @@ function decodeImage(value){
  const jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
  const webp=bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
  const gif=['GIF87a','GIF89a'].includes(bytes.toString('ascii',0,6));
- assert.ok(({png,jpeg,webp,gif})[type],'Image type does not match bytes');
+ const avif=bytes.toString('ascii',4,8)==='ftyp'&&['avif','avis'].includes(bytes.toString('ascii',8,12));
+ assert.ok(({png,jpeg,webp,gif,avif})[type],'Image type does not match bytes');
  return {bytes,type};
 }
 function mediaLocations(data){
