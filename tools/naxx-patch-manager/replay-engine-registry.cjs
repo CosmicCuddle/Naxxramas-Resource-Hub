@@ -81,10 +81,11 @@ function runStateWorker(request,root){
  return result;
 }
 function validateState(result){
- assert.ok(exact(result,['baseline','projection','assets']),'Invalid replay state');
+ assert.ok(exact(result,['baseline','projection','publicHtml','assets']),'Invalid replay state');
  validateLegacyBaseline(result.baseline);
  assert.ok(result.projection&&Array.isArray(result.projection.releases),'Missing replay projection');
  assert.deepEqual(result.projection.releases.map(r=>r.version),result.baseline.publishedVersions);
+ assert.ok(typeof result.publicHtml==='string'&&result.publicHtml.length>0&&result.publicHtml.length<=16*1024*1024,'Invalid replay public HTML');
  assert.ok(Array.isArray(result.assets)&&result.assets.length===2&&result.assets.every(a=>exact(a,['path','sha256'])&&/^[a-f0-9]{64}$/.test(a.sha256)),'Invalid replay asset digests');
  assert.deepEqual(result.assets.map(a=>a.path),['patch-notes/preview.js','patch-notes/presentation.js']);
  return result;
@@ -92,8 +93,8 @@ function validateState(result){
 function replayLegacyJournal(journalRoot,expectedHead,root){
  assert.ok(typeof journalRoot==='string'&&path.isAbsolute(journalRoot)&&typeof expectedHead==='string'&&/^[a-f0-9]{64}$/.test(expectedHead),'Invalid private journal request');
  const result=runStateWorker({journalRoot,expectedHead},root);
- assert.ok(exact(result,['journalHead','sequence','baseline','projection','assets'])&&result.journalHead===expectedHead&&Number.isSafeInteger(result.sequence)&&result.sequence>=0,'Invalid reconstructed journal state');
- validateState({baseline:result.baseline,projection:result.projection,assets:result.assets});
+ assert.ok(exact(result,['journalHead','sequence','baseline','projection','publicHtml','assets'])&&result.journalHead===expectedHead&&Number.isSafeInteger(result.sequence)&&result.sequence>=0,'Invalid reconstructed journal state');
+ validateState({baseline:result.baseline,projection:result.projection,publicHtml:result.publicHtml,assets:result.assets});
  return result;
 }
 module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,replayLegacyState,replayLegacyJournal,validateLegacyBaseline};
