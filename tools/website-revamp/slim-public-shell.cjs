@@ -74,7 +74,7 @@ function buildSlimPublicShell(source){
  let shell=before+'<script id="embedded-data">'+marker+safeJson+';</script>'+after;
  // Public-only candidate; owner workflow must be routed to the unchanged
  // original loader before any public shell is used. No native save on this copy.
- shell=replaceOnce(shell,'function openAdmin(){','function openAdmin(){\n  alert("Use the original owner editing workflow to edit this website.");return;');
+ shell=replaceOnce(shell,'function openAdmin(){','function openAdmin(){\n  alert("Open Admin on the Resource Hub home page, then return to Patch Notes using the existing editing session.");location.assign("/Naxxramas-Resource-Hub/");return;');
  shell=replaceOnce(shell,'function unlockAdmin(){','function unlockAdmin(){\n  return;');
  shell=replaceOnce(shell,'function enterVisualAdminMode(){','function enterVisualAdminMode(){\n  return;');
  assert.ok(!shell.includes(data.adminPassword),'Legacy credential remains in generated shell');
