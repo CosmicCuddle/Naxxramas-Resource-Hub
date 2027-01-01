@@ -30,8 +30,19 @@ function reconstruct(history,root){
 }
 if(require.main===module){
  try{
-  const history=JSON.parse(fs.readFileSync(0,'utf8'));
-  process.stdout.write(JSON.stringify(reconstruct(history,process.cwd())));
+  const request=JSON.parse(fs.readFileSync(0,'utf8')),root=process.cwd();
+  if(Array.isArray(request))process.stdout.write(JSON.stringify(reconstruct(request,root)));
+  else{
+   assert.ok(request&&Object.keys(request).sort().join(',')==='expectedHead,journalRoot');
+   assert.ok(typeof request.journalRoot==='string'&&path.isAbsolute(request.journalRoot)&&typeof request.expectedHead==='string'&&/^[a-f0-9]{64}$/.test(request.expectedHead));
+   const {openJournal}=require(path.join(root,'tools/naxx-patch-manager/publication-journal.cjs'));
+   const journal=openJournal(request.journalRoot),snapshot=journal.read(request.expectedHead);
+   const reconstructed=reconstruct(snapshot.history,root);
+   assert.deepEqual(reconstructed.baseline,snapshot.baseline);
+   const checked=journal.read(request.expectedHead);
+   assert.equal(checked.sequence,snapshot.sequence);
+   process.stdout.write(JSON.stringify({journalHead:snapshot.head,sequence:snapshot.sequence,...reconstructed}));
+  }
  }catch{
   process.stderr.write('Pinned archive reconstruction refused.\n');
   process.exitCode=1;
