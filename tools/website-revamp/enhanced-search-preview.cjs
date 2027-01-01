@@ -5,6 +5,11 @@ const assert=require('node:assert/strict'),{createHash}=require('node:crypto');
 const {matchChanges}=require('./change-search.cjs');
 const {mergeIndex}=require('./global-search-adapter.cjs');
 const {searchChanges,mergeChangeLevelGlobal}=require('./enhanced-search.cjs');
+const {mount}=require('./search-controls.cjs');
+const {mountAdvanced}=require('./advanced-search-controls.cjs');
+const {searchState}=require('./search-url-state.cjs');
+const {bindLocalLinks}=require('./local-navigation.cjs');
+const {mountPreview}=require('./preview-mount.cjs');
 const {splitPayload}=require('../naxx-patch-manager/archive-publication-review.cjs');
 const sha=t=>createHash('sha256').update(t,'utf8').digest('hex');
 function replaceOnce(text,before,after){
@@ -19,10 +24,16 @@ function buildEnhancedSearchPreview({publicAssets,assets}){
  }
  const beforePreview=splitPayload(publicAssets[0],'const inputs=','; if(typeof __naxxPatchSearchData');
  const beforeSearch=splitPayload(publicAssets[1],'}),archive=',';const injectGlobalSearch=');
- // The existing controls remain single-select in this first browser candidate.
- // The enhanced engine already accepts multiple choices in each filter group.
- const matcher='function matchChanges(data,{query="",scope="archive",current=null,section=null,category="",updateType=""}={}){if(query.length>240||query.trim().split(/\\s+/).filter(Boolean).length>20)return [];return ('+searchChanges.toString()+')(data,{query,scope,current,sections:section?[section]:[],categories:category?[category]:[],updateTypes:updateType?[updateType]:[]});}';
- const outputs=[replaceOnce(publicAssets[0],matchChanges.toString(),matcher),replaceOnce(publicAssets[1],mergeIndex.toString(),mergeChangeLevelGlobal.toString())];
+ // Preserve the actual accepted mount wrapper and repair only the lifecycle
+ // and local URL handling needed for the new controls.
+ const advanced='function mount(root,data,matchChanges){return ('+mountAdvanced.toString()+')(root,data,matchChanges,('+searchState.toString()+'));}';
+ const disposeMount=mountPreview.toString().replace('let disconnect=()=>{},root;','let disconnect=()=>{},disposeSearch=()=>{},root;').replace('mountSearch(root,data,matcher);','disposeSearch=mountSearch(root,data,matcher)||(()=>{});').replace('}catch(e){disconnect();','}catch(e){disposeSearch();disconnect();').replace('disposed=true;disconnect();','disposed=true;disposeSearch();disconnect();');
+ const links=bindLocalLinks.toString().replace('const page=new URL(doc.location.href),win=doc.defaultView,html=doc.documentElement;','const win=doc.defaultView,html=doc.documentElement;').replace('const url=new URL(link.href,page.href);','const page=new URL(win.location.href),url=new URL(link.href,page.href);').replace("for(const a of root.querySelectorAll('a[href^=\"#\"]')){","for(const a of root.querySelectorAll('a[href]')){").replace("const hash=a.getAttribute('href');\n   const url=new URL(page.href);\n   url.hash=hash;","const page=new URL(win.location.href),prior=new URL(a.href,page.href);\n   if(prior.origin!==page.origin||prior.pathname!==page.pathname||!prior.hash)continue;\n   const url=new URL(page.href);url.hash=prior.hash;").replace("win.addEventListener('hashchange',revealHash);","win.addEventListener('hashchange',revealHash);\n win.addEventListener('naxx-patch-search-state',resolve);\n win.addEventListener('popstate',resolve);").replace("win.removeEventListener('hashchange',revealHash);","win.removeEventListener('hashchange',revealHash);win.removeEventListener('naxx-patch-search-state',resolve);win.removeEventListener('popstate',resolve);");
+ let preview=replaceOnce(publicAssets[0],mount.toString(),advanced);
+ preview=replaceOnce(preview,matchChanges.toString(),searchChanges.toString());
+ preview=replaceOnce(preview,mountPreview.toString(),disposeMount);
+ preview=replaceOnce(preview,bindLocalLinks.toString(),links);
+ const outputs=[preview,replaceOnce(publicAssets[1],mergeIndex.toString(),mergeChangeLevelGlobal.toString())];
  assert.deepEqual(splitPayload(outputs[0],'const inputs=','; if(typeof __naxxPatchSearchData').value,beforePreview.value,'Rendered archive changed');
  assert.deepEqual(splitPayload(outputs[1],'}),archive=',';const injectGlobalSearch=').value,beforeSearch.value,'Accepted metadata changed');
  return {files:paths.map((p,i)=>({path:p,baselineSha256:assets[i].sha256,candidateSha256:sha(outputs[i]),text:outputs[i]})),canPublish:false,canAnnounce:false};
