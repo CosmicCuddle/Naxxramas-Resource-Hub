@@ -59,4 +59,18 @@ function checkTransitionAttestation(review,approval,evidence){
  assert.equal(evidence.archiveSha256,m.archiveSha256,'Live archive projection differs');
  return {structuralMatch:true,canPublish:false,canAnnounce:false,canAppend:false};
 }
-module.exports={projectionDigest,prepareSourceTransition,checkTransitionApproval,checkTransitionAttestation};
+// Operational review entry point: the prior projection and head come from
+// the original journal verifier, not a supplied baseline or receipt.
+// The proposed after-projection and file list are still candidate inputs;
+// a separate independently derived live verification is mandatory.
+function prepareTransitionFromLegacyJournal({journalRoot,expectedHead,legacyRoot,afterProjection,changes,targetEngine}){
+ const {replayLegacyJournal}=require('./replay-engine-registry.cjs');
+ const state=replayLegacyJournal(journalRoot,expectedHead,legacyRoot);
+ const review=prepareSourceTransition({journalHead:state.journalHead,sourceCommit:state.baseline.sourceCommit,archiveSha256:projectionDigest(state.projection)},state.projection,afterProjection,changes,targetEngine);
+ for(const asset of state.assets){
+  const change=review.manifest.files.find(f=>f.path===asset.path);
+  if(change)assert.equal(change.beforeSha256,asset.sha256,'Candidate prior asset differs from verified replay');
+ }
+ return review;
+}
+module.exports={projectionDigest,prepareSourceTransition,prepareTransitionFromLegacyJournal,checkTransitionApproval,checkTransitionAttestation};
