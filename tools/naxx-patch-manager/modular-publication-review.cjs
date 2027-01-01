@@ -65,4 +65,30 @@ function prepareModularReview({state,native,prior,engine}){
  const manifest={format:1,operation:'source-transition',announcement:'suppressed-infrastructure',journalHead:state.journalHead,sourceCommit:state.baseline.sourceCommit,engine:{...engine},beforeArchiveSha256:before,afterArchiveSha256:before,nativeDependencies:{sourceSha256:native.nativeSourceSha256,loaderSha256:native.loaderSha256,stylesheetSha256:native.stylesheetSha256},...plan};
  return {manifest,manifestSha256:sha(JSON.stringify(manifest)),files:candidate.files,canPublish:false,canAnnounce:false,canAppend:false};
 }
-module.exports={planAssets,prepareModularReview,inventory};
+
+// Resolve the first transition from exact Git blobs and the original journal.
+// No caller-supplied projections or native resource inventory are accepted.
+function prepareTransitionFromJournal({journalRoot,expectedHead,legacyRoot,engine}){
+ const {replayLegacyJournal,verifyLegacyCheckout}=require('./replay-engine-registry.cjs');
+ const {execFileSync}=require('node:child_process');
+ const root=verifyLegacyCheckout(legacyRoot),state=replayLegacyJournal(journalRoot,expectedHead,root);
+ const commit=state.baseline.sourceCommit;
+ assert.ok(hex(commit,40),'Invalid original deployment revision');
+ function git(args){
+  try{return execFileSync('git',args,{cwd:root,env:{...process.env,GIT_NO_REPLACE_OBJECTS:'1'},maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']});}
+  catch{throw Error('Required original public Git objects unavailable');}
+ }
+ const read=p=>git(['show',commit+':'+p]);
+ const entries=git(['ls-tree','-r','--name-only',commit,'--','patch-notes/data/']).toString('utf8');
+ assert.equal(entries,'','Unexpected existing modular assets; review required');
+ for(const a of state.assets)assert.equal(sha(read(a.path)),a.sha256,'Original committed archive bytes differ from journal');
+ const source=read('patches/content.html'),loader=read('patch-notes/index.html'),css=read('patch-notes/preview.css');
+ const asText=b=>{const s=b.toString('utf8');assert.ok(Buffer.from(s,'utf8').equals(b),'Invalid UTF-8 native source');return s;};
+ const native={nativeSource:asText(source),nativeSourceSha256:sha(source),loader:asText(loader),loaderSha256:sha(loader),stylesheet:asText(css),stylesheetSha256:sha(css)};
+ const prior=[...state.assets,{path:'patch-notes/index.html',sha256:native.loaderSha256},{path:'patch-notes/preview.css',sha256:native.stylesheetSha256}];
+ const review=prepareModularReview({state,native,prior,engine});
+ const again=replayLegacyJournal(journalRoot,expectedHead,root);
+ assert.ok(again.sequence===state.sequence&&again.journalHead===state.journalHead&&again.baseline.sourceCommit===commit&&JSON.stringify(again.assets)===JSON.stringify(state.assets),'Original journal changed during candidate preparation');
+ return review;
+}
+module.exports={planAssets,prepareModularReview,prepareTransitionFromJournal,inventory};
