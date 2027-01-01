@@ -83,7 +83,7 @@ function validateSnapshot(snapshot,expectedHead,expectedManifest){
  assert.equal(canonical.manifestSha256,expectedManifest,'External manifest digest mismatch');
  return canonical;
 }
-function materializeSnapshot(snapshot,expectedHead,expectedManifest,destination){
+function materializeSnapshot(snapshot,expectedHead,expectedManifest,destination,options){
  const verified=validateSnapshot(snapshot,expectedHead,expectedManifest);
  verifyPath(destination);assert.ok(!exists(destination),'Snapshot destination already exists');
  fs.mkdirSync(destination,{mode:0o700});directory(destination);
@@ -96,15 +96,27 @@ function materializeSnapshot(snapshot,expectedHead,expectedManifest,destination)
  }
  syncDirectory(destination);fs.unlinkSync(marker);syncDirectory(destination);syncDirectory(path.dirname(destination));
  try{
-  const restored=openJournal(destination).read(expectedHead);
+  const restored=openJournal(destination,options).read(expectedHead);
   assert.equal(restored.sequence,verified.manifest.sequence,'Snapshot sequence mismatch');
   return {head:restored.head,sequence:restored.sequence,manifestSha256:expectedManifest,canPublish:false,canAnnounce:false};
  }catch(e){
   writeNew(destination,'.snapshot-incomplete',{expectedHead,expectedManifest});throw e;
  }
 }
-function openJournal(root){
+function openJournal(root,options={}){
  directory(root);
+ const {legacyRoot}=options;
+ function baselineFor(history){
+  if(history.some(e=>e.operation==='source-transition'||Object.hasOwn(e,'engine'))){
+   assert.ok(typeof legacyRoot==='string'&&path.isAbsolute(legacyRoot),'Versioned journal requires pinned original checkout');
+   return require('./versioned-publication.cjs').publicationBaseline(history,legacyRoot);
+  }
+  return publicationBaseline(history);
+ }
+ function validateTransition(record,previous,ledger){
+  assert.ok(record?.operation==='source-transition'&&record.review?.manifest?.journalHead===previous,'Transition must bind exact prior journal head');
+  assert.ok(![...validateLedger(ledger).values()].some(e=>['claimed','uncertain'].includes(e.kind)),'Unresolved announcement requires review before transition');
+ }
  const lock=path.join(root,'.write-lock');
  function scan({underLock=false}={}){
   directory(root);
@@ -121,8 +133,12 @@ function openJournal(root){
    head=e.sha256;const event=e.event;
    if(event.kind==='publication'){
     assert.ok(exact(event,['kind','record']),'Invalid publication event');
-    assert.ok(history.length<100,'Publication history limit');
+    assert.ok(history.length<100&&event.record.operation!=='source-transition','Invalid publication history or transition event kind');
     baselineByCommit.set(event.record.receipt.deploymentCommit,history.length);
+    history.push(event.record);
+   }else if(event.kind==='source-transition'){
+    assert.ok(exact(event,['kind','record'])&&history.length<100,'Invalid source transition event');
+    validateTransition(event.record,e.previous,ledger);
     history.push(event.record);
    }else if(event.kind==='claim'||event.kind==='planned-claim'){
     const planned=event.kind==='planned-claim';
@@ -143,13 +159,13 @@ function openJournal(root){
    }
    lastKind=event.kind;
   }
-  const baseline=publicationBaseline(history);validateLedger(ledger);
+  const baseline=baselineFor(history);validateLedger(ledger);
   return {head,sequence:names.length,history,ledger,baseline,lastKind,total};
  }
  function makeClaim(record,prior,approval){
-  assert.ok(record?.operation==='first-publication','Quiet edits cannot be announced');
+  assert.ok(record?.operation==='first-publication'&&!Object.hasOwn(record,'engine'),'Quiet edits, infrastructure and unapproved versioned releases cannot be announced');
   assert.ok(exact(approval,['manifestSha256','deploymentCommit','ownerReference','confirmed'])&&approval.confirmed===true&&note(approval.ownerReference)&&approval.manifestSha256===record.receipt.manifestSha256&&approval.deploymentCommit===record.receipt.deploymentCommit,'Explicit matching announcement approval required');
-  const candidate=prepareCandidate(record.draft,publicationBaseline(prior));
+  const candidate=prepareCandidate(record.draft,baselineFor(prior));
   assert.equal(candidate.candidateSha256,record.review.candidateSha256,'Publication review changed');
   const {releaseId,version}=candidate.publicContent;
   return {kind:'claimed',key:hash({version,releaseId}),version,releaseId,candidateSha256:candidate.candidateSha256,contentSha256:candidate.binding.contentSha256,deploymentCommit:record.receipt.deploymentCommit,deploymentReference:record.receipt.reference,approvalReference:approval.ownerReference};
@@ -183,7 +199,15 @@ function openJournal(root){
  }
  function appendPublication(expectedHead,record){
   return append(expectedHead,s=>{
-   publicationBaseline([...s.history,record]);return {kind:'publication',record};
+   assert.notEqual(record.operation,'source-transition','Use dedicated source transition event');
+   baselineFor([...s.history,record]);return {kind:'publication',record};
+  });
+ }
+ function appendSourceTransition(expectedHead,record){
+  return append(expectedHead,s=>{
+   validateTransition(record,s.head,s.ledger);
+   baselineFor([...s.history,record]);
+   return {kind:'source-transition',record};
   });
  }
  function reserveAnnouncement(expectedHead,approval){
@@ -239,7 +263,7 @@ function openJournal(root){
    // Marker remains until every source byte and the locked chain are checked.
    fs.unlinkSync(marker);syncDirectory(destination);syncDirectory(path.dirname(destination));
    try{
-    const verified=openJournal(destination).read(expectedHead);
+    const verified=openJournal(destination,options).read(expectedHead);
     assert.deepEqual(verified,prior,'Backup replay mismatch');
     return {head:verified.head,sequence:verified.sequence,publicationCount:verified.history.length,announcementEventCount:verified.ledger.length,canPublish:false,canAnnounce:false};
    }catch(e){
@@ -267,6 +291,6 @@ function openJournal(root){
  }
  // Inspection is read-only and explicitly not proof that a restored journal is
  // complete. Mutations require an externally retained expected head.
- return {inspect:()=>scan(),read,backup,exportSnapshot,appendPublication,reserveAnnouncement,reservePlannedAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
+ return {inspect:()=>scan(),read,backup,exportSnapshot,appendPublication,appendSourceTransition,reserveAnnouncement,reservePlannedAnnouncement,finishAnnouncement,canPublish:false,canAnnounce:false};
 }
 module.exports={createJournal,openJournal,genesis,validateSnapshot,materializeSnapshot};
