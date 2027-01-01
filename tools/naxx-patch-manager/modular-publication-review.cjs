@@ -6,6 +6,7 @@ const {projectionDigest}=require('./source-transition-review.cjs');
 const {buildPublicPerformanceCandidate}=require('../website-revamp/public-performance-candidate.cjs');
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
+const dependencies=['patches/content.html','patches/update-1.0.6.8.4.json','assets/naxx-easy-save-public-mode.js','assets/naxx-easy-save-session.js','assets/naxx-easy-save-public-bootstrap.js','assets/naxx-easy-save-public-entry.js','assets/naxx-easy-save-headings.js','assets/naxx-resource-navigation.js','assets/naxx-handbook-progression-fix.js'];
 const mutable=['patch-notes/index.html','patch-notes/presentation.js','patch-notes/preview.css','patch-notes/preview.js'];
 const byPath=(a,b)=>a.path<b.path?-1:a.path>b.path?1:0;
 const immutable=/^patch-notes\/data\/(?:releases\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.([a-f0-9]{64})\.json|shell\/([a-f0-9]{64})\.html|media\/([a-f0-9]{64})\.(?:png|jpg|gif|webp|avif))$/;
@@ -48,9 +49,13 @@ function planAssets(candidate,prior){
  inventory(all);
  return {changes:changes.sort(byPath),inventory:all,active:all.filter(f=>active.has(f.path)),retained:all.filter(f=>!active.has(f.path))};
 }
-function prepareModularReview({state,native,prior,engine}){
+function prepareModularReview({state,native,prior,engine,dependencyInventory}){
  assert.ok(hex(state?.baseline?.sourceCommit,40)&&hex(state.journalHead,64),'Invalid replayed predecessor');
  assert.ok(engine?.version===3&&hex(engine.commit,40)&&Object.keys(engine).length===2,'Exact proposed modular engine revision required');
+ assert.ok(Array.isArray(dependencyInventory)&&dependencyInventory.length===dependencies.length,'Missing native dependencies');
+ const deps=dependencyInventory.map(r=>{assert.ok(r&&Object.keys(r).length===2&&dependencies.includes(r.path)&&hex(r.sha256,64),'Invalid dependency digest');return {path:r.path,sha256:r.sha256};}).sort(byPath);
+ assert.equal(new Set(deps.map(r=>r.path)).size,dependencies.length,'Repeated native dependency');
+ assert.equal(deps.find(r=>r.path==='patches/content.html').sha256,native.nativeSourceSha256,'Native source binding differs');
  const before=projectionDigest(state.projection);
  // State and native input are trusted only after pinned replay and independent
  // source verification. This function never promotes an asserted state to live.
@@ -62,7 +67,7 @@ function prepareModularReview({state,native,prior,engine}){
  assert.equal(baseline.size,mutable.length,'Initial modular transition requires original asset inventory');
  const plan=planAssets(candidate,prior);
  assert.ok(plan.changes.length>0,'No asset changes');
- const manifest={format:1,operation:'source-transition',announcement:'suppressed-infrastructure',journalHead:state.journalHead,sourceCommit:state.baseline.sourceCommit,engine:{...engine},beforeArchiveSha256:before,afterArchiveSha256:before,nativeDependencies:{sourceSha256:native.nativeSourceSha256,loaderSha256:native.loaderSha256,stylesheetSha256:native.stylesheetSha256},...plan};
+ const manifest={format:1,operation:'source-transition',announcement:'suppressed-infrastructure',journalHead:state.journalHead,sourceCommit:state.baseline.sourceCommit,engine:{...engine},beforeArchiveSha256:before,afterArchiveSha256:before,nativeDependencies:deps,...plan};
  return {manifest,manifestSha256:sha(JSON.stringify(manifest)),files:candidate.files,canPublish:false,canAnnounce:false,canAppend:false};
 }
 
@@ -74,8 +79,9 @@ function prepareTransitionFromJournal({journalRoot,expectedHead,legacyRoot,engin
  const root=verifyLegacyCheckout(legacyRoot),state=replayLegacyJournal(journalRoot,expectedHead,root);
  const commit=state.baseline.sourceCommit;
  assert.ok(hex(commit,40),'Invalid original deployment revision');
+ const env={...process.env};for(const key of Object.keys(env))if(/^GIT_/i.test(key)||/^NODE_(OPTIONS|PATH)$/i.test(key))delete env[key];env.GIT_NO_REPLACE_OBJECTS='1';
  function git(args){
-  try{return execFileSync('git',args,{cwd:root,env:{...process.env,GIT_NO_REPLACE_OBJECTS:'1'},maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']});}
+  try{return execFileSync('git',args,{cwd:root,env,timeout:30000,maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']});}
   catch{throw Error('Required original public Git objects unavailable');}
  }
  const read=p=>git(['show',commit+':'+p]);
@@ -86,7 +92,8 @@ function prepareTransitionFromJournal({journalRoot,expectedHead,legacyRoot,engin
  const asText=b=>{const s=b.toString('utf8');assert.ok(Buffer.from(s,'utf8').equals(b),'Invalid UTF-8 native source');return s;};
  const native={nativeSource:asText(source),nativeSourceSha256:sha(source),loader:asText(loader),loaderSha256:sha(loader),stylesheet:asText(css),stylesheetSha256:sha(css)};
  const prior=[...state.assets,{path:'patch-notes/index.html',sha256:native.loaderSha256},{path:'patch-notes/preview.css',sha256:native.stylesheetSha256}];
- const review=prepareModularReview({state,native,prior,engine});
+ const dependencyInventory=dependencies.map(path=>({path,sha256:sha(read(path))}));
+ const review=prepareModularReview({state,native,prior,engine,dependencyInventory});
  const again=replayLegacyJournal(journalRoot,expectedHead,root);
  assert.ok(again.sequence===state.sequence&&again.journalHead===state.journalHead&&again.baseline.sourceCommit===commit&&JSON.stringify(again.assets)===JSON.stringify(state.assets),'Original journal changed during candidate preparation');
  return review;
