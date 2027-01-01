@@ -12,6 +12,8 @@ const LEGACY=Object.freeze({
  historicalBaseline:'c898f0f9a057f492608ad6d2d0b24cb2e8c6497b'
 });
 const keys=['operation','draft','review','assetApproval','receipt'];
+// Four-component labels are immutable historical exceptions, not new-version syntax.
+const historicalFourPart=new Set(['1.0.6.7','1.0.6.8']);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(n=>Object.hasOwn(o,n));
 function engineForRecord(record){
  assert.ok(exact(record,keys),'Unknown publication record format; no engine fallback');
@@ -21,6 +23,8 @@ function engineForRecord(record){
 function cleanEnvironment(){
  const env={...process.env};
  for(const key of Object.keys(env))if(/^GIT_/i.test(key)||/^NODE_(OPTIONS|PATH)$/i.test(key))delete env[key];
+ // Ignore local Git replace refs in the guard and in the pinned worker.
+ env.GIT_NO_REPLACE_OBJECTS='1';
  return env;
 }
 function verifyLegacyCheckout(root){
@@ -38,6 +42,10 @@ function verifyLegacyCheckout(root){
  }
  return cwd;
 }
+function validateLegacyBaseline(result){
+ assert.ok(exact(result,['sourceCommit','publishedVersions'])&&/^[a-f0-9]{40}$/.test(result.sourceCommit)&&Array.isArray(result.publishedVersions)&&result.publishedVersions.every(v=>typeof v==='string'&&(/^\d+(\.\d+){4}$/.test(v)||historicalFourPart.has(v)))&&new Set(result.publishedVersions).size===result.publishedVersions.length,'Unexpected legacy replay response');
+ return result;
+}
 function replayLegacy(history,root){
  assert.ok(Array.isArray(history)&&history.length<=100,'Invalid legacy history');
  for(const record of history)engineForRecord(record);
@@ -52,7 +60,6 @@ function replayLegacy(history,root){
   // Do not echo worker errors; those could contain private draft text.
   throw Error('Pinned legacy replay failed; review privately');
  }
- assert.ok(exact(result,['sourceCommit','publishedVersions'])&&/^[a-f0-9]{40}$/.test(result.sourceCommit)&&Array.isArray(result.publishedVersions)&&result.publishedVersions.every(v=>typeof v==='string'&&/^\d+(\.\d+){4}$/.test(v)),'Unexpected legacy replay response');
- return result;
+ return validateLegacyBaseline(result);
 }
-module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy};
+module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,validateLegacyBaseline};
