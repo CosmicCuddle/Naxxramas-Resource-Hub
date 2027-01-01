@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
-const {LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy}=require('./replay-engine-registry.cjs');
+const {LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,validateLegacyBaseline}=require('./replay-engine-registry.cjs');
 const legacy=operation=>({operation,draft:{},review:null,assetApproval:{},receipt:{}});
 test('all existing exact record envelopes select the immutable original engine',()=>{
  for(const op of ['edit','historical-edit','first-publication'])assert.equal(engineForRecord(legacy(op)),LEGACY);
@@ -25,4 +25,12 @@ test('a clean unrelated detached checkout cannot impersonate the original engine
   assert.throws(()=>verifyLegacyCheckout(dir),/exact clean detached/);
   assert.throws(()=>replayLegacy([],dir),/exact clean detached/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('the seven verified historical labels replay without renumbering',()=>{
+ const publishedVersions=['1.0.6.8.4','1.0.6.8.3','1.0.6.8.2','1.0.6.8.1','1.0.6.8','1.0.6.7.3','1.0.6.7'];
+ const result={sourceCommit:LEGACY.sourceBaseline,publishedVersions};
+ assert.deepEqual(validateLegacyBaseline(result),result);
+ assert.deepEqual(validateLegacyBaseline({...result,publishedVersions:['1.0.7.0.0',...publishedVersions]}).publishedVersions,['1.0.7.0.0',...publishedVersions]);
+ for(const versions of [[...publishedVersions,'1.0.7.0'],[...publishedVersions,'1.0.6.7'],['malformed']])assert.throws(()=>validateLegacyBaseline({...result,publishedVersions:versions}),/Unexpected/);
 });
