@@ -62,4 +62,23 @@ function replayLegacy(history,root){
  }
  return validateLegacyBaseline(result);
 }
-module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,validateLegacyBaseline};
+function replayLegacyState(history,root){
+ assert.ok(Array.isArray(history)&&history.length<=100,'Invalid legacy history');
+ for(const record of history)engineForRecord(record);
+ const cwd=verifyLegacyCheckout(root);
+ let result;
+ try{
+  result=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'legacy-replay-state-worker.cjs')],{cwd,env:cleanEnvironment(),input:JSON.stringify(history),encoding:'utf8',timeout:180000,maxBuffer:32*1024*1024,stdio:['pipe','pipe','pipe']}));
+ }catch{
+  throw Error('Pinned archive reconstruction failed; review privately');
+ }
+ assert.ok(exact(result,['baseline','projection','assets']),'Invalid replay state');
+ validateLegacyBaseline(result.baseline);
+ assert.ok(result.projection&&Array.isArray(result.projection.releases),'Missing replay projection');
+ assert.deepEqual(result.projection.releases.map(r=>r.version),result.baseline.publishedVersions);
+ assert.ok(Array.isArray(result.assets)&&result.assets.length===2&&result.assets.every(a=>exact(a,['path','sha256'])&&/^[a-f0-9]{64}$/.test(a.sha256)),'Invalid replay asset digests');
+ assert.deepEqual(result.assets.map(a=>a.path),['patch-notes/preview.js','patch-notes/presentation.js']);
+ if(history.length)assert.deepEqual(result.assets,history.at(-1).receipt.observedFiles);
+ return result;
+}
+module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,replayLegacyState,validateLegacyBaseline};
