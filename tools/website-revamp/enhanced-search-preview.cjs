@@ -21,7 +21,7 @@ function buildEnhancedSearchPreview({publicAssets,assets}){
  const beforeSearch=splitPayload(publicAssets[1],'}),archive=',';const injectGlobalSearch=');
  // The existing controls remain single-select in this first browser candidate.
  // The enhanced engine already accepts multiple choices in each filter group.
- const matcher='function matchChanges(data,{query="",scope="archive",current=null,section=null,category="",updateType=""}={}){return ('+searchChanges.toString()+')(data,{query,scope,current,sections:section?[section]:[],categories:category?[category]:[],updateTypes:updateType?[updateType]:[]});}';
+ const matcher='function matchChanges(data,{query="",scope="archive",current=null,section=null,category="",updateType=""}={}){if(query.length>240||query.trim().split(/\\s+/).filter(Boolean).length>20)return [];return ('+searchChanges.toString()+')(data,{query,scope,current,sections:section?[section]:[],categories:category?[category]:[],updateTypes:updateType?[updateType]:[]});}';
  const outputs=[replaceOnce(publicAssets[0],matchChanges.toString(),matcher),replaceOnce(publicAssets[1],mergeIndex.toString(),mergeChangeLevelGlobal.toString())];
  assert.deepEqual(splitPayload(outputs[0],'const inputs=','; if(typeof __naxxPatchSearchData').value,beforePreview.value,'Rendered archive changed');
  assert.deepEqual(splitPayload(outputs[1],'}),archive=',';const injectGlobalSearch=').value,beforeSearch.value,'Accepted metadata changed');
