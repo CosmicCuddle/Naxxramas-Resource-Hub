@@ -1,0 +1,50 @@
+name: Website Revamp integrated performance and search review
+on:
+  push:
+    branches: [dev/website-performance-validation]
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/dev/website-performance-validation'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch exact accepted public source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 https://github.com/CosmicCuddle/Naxxramas-Resource-Hub.git b07a9e2405d2a8af7041db07164b9a3c1eb01ea4 98c34f38a51a7dea37bd082fc4a95e457870e4f4 c898f0f9a057f492608ad6d2d0b24cb2e8c6497b
+      - name: Search, archive and full candidate integrity
+        shell: bash
+        run: |
+          node --test --test-concurrency=1 \
+            tools/website-revamp/enhanced-search.test.cjs \
+            tools/website-revamp/enhanced-global-ranking.test.cjs \
+            tools/website-revamp/search-url-state.test.cjs \
+            tools/website-revamp/release-reader.test.cjs \
+            tools/website-revamp/slim-public-shell.test.cjs \
+            tools/website-revamp/enhanced-search-preview.integration.cjs \
+            tools/website-revamp/public-performance.integration.cjs
+      - name: Install isolated pinned browser dependency
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/naxx-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/naxx-browser/node_modules/.bin/playwright" install chromium
+      - name: Desktop and mobile intercepted comparison
+        if: runner.os == 'Linux'
+        env:
+          NAXX_PLAYWRIGHT: ${{ runner.temp }}/naxx-browser/node_modules/playwright
+        run: node tools/website-revamp/public-performance-browser.cjs
