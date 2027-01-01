@@ -48,19 +48,21 @@ function planAssets(candidate,prior){
  inventory(all);
  return {changes:changes.sort(byPath),inventory:all,active:all.filter(f=>active.has(f.path)),retained:all.filter(f=>!active.has(f.path))};
 }
-function prepareModularReview({state,native,prior,engine,operation='source-transition',afterProjection=state.projection}){
+function prepareModularReview({state,native,prior,engine}){
  assert.ok(hex(state?.baseline?.sourceCommit,40)&&hex(state.journalHead,64),'Invalid replayed predecessor');
  assert.ok(engine?.version===3&&hex(engine.commit,40)&&Object.keys(engine).length===2,'Exact proposed modular engine revision required');
- assert.ok(['source-transition','edit','first-publication'].includes(operation),'Unsupported modular operation');
- const before=projectionDigest(state.projection),after=projectionDigest(afterProjection);
- if(operation==='source-transition')assert.equal(after,before,'Infrastructure transition changes archive');
- else assert.notEqual(after,before,'Publication has no content change');
+ const before=projectionDigest(state.projection);
  // State and native input are trusted only after pinned replay and independent
  // source verification. This function never promotes an asserted state to live.
  const candidate=buildPublicPerformanceCandidate({...native,archiveState:{publicAssets:state.publicAssets,assets:state.assets}});
+ const baseline=inventory(prior);
+ for(const a of state.assets)assert.equal(baseline.get(a.path),a.sha256,'Prior replayed archive digest differs');
+ assert.equal(baseline.get('patch-notes/index.html'),native.loaderSha256,'Prior native loader differs');
+ assert.equal(baseline.get('patch-notes/preview.css'),native.stylesheetSha256,'Prior native stylesheet differs');
+ assert.equal(baseline.size,mutable.length,'Initial modular transition requires original asset inventory');
  const plan=planAssets(candidate,prior);
  assert.ok(plan.changes.length>0,'No asset changes');
- const manifest={format:1,operation,announcement:operation==='first-publication'?'requires-separate-approval':'suppressed',journalHead:state.journalHead,sourceCommit:state.baseline.sourceCommit,engine:{...engine},beforeArchiveSha256:before,afterArchiveSha256:after,nativeDependencies:{sourceSha256:native.nativeSourceSha256,loaderSha256:native.loaderSha256,stylesheetSha256:native.stylesheetSha256},...plan};
+ const manifest={format:1,operation:'source-transition',announcement:'suppressed-infrastructure',journalHead:state.journalHead,sourceCommit:state.baseline.sourceCommit,engine:{...engine},beforeArchiveSha256:before,afterArchiveSha256:before,nativeDependencies:{sourceSha256:native.nativeSourceSha256,loaderSha256:native.loaderSha256,stylesheetSha256:native.stylesheetSha256},...plan};
  return {manifest,manifestSha256:sha(JSON.stringify(manifest)),files:candidate.files,canPublish:false,canAnnounce:false,canAppend:false};
 }
 module.exports={planAssets,prepareModularReview,inventory};
