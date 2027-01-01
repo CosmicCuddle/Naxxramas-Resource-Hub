@@ -31,3 +31,39 @@ test('complete performance candidate preserves accepted archive, native data and
  // Output aggregate metrics only, never the source, editor field or draft text.
  console.log(JSON.stringify({sourceBytes:candidate.summary.sourceBytes,shellBytes:candidate.summary.shellBytes,mediaReferences:candidate.summary.mediaReferences,uniqueImages:candidate.summary.uniqueImages,assets:files.size}));
 });
+
+test('LF and CRLF tool checkouts generate identical candidate bytes from unchanged accepted inputs',()=>{
+ const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+ const {candidate,nativeSource,loader,stylesheet,archiveState}=buildFixture();
+ const input={nativeSource,nativeSourceSha256:sha(nativeSource),loader,loaderSha256:sha(loader),stylesheet,stylesheetSha256:sha(stylesheet),archiveState};
+ function generator(eol){
+  const modules=new Map(),css=path.join(__dirname,'advanced-preview.css');
+  const endings=s=>s.replace(/\r?\n/g,eol);
+  function load(filename){
+   if(modules.has(filename))return modules.get(filename).exports;
+   const m={exports:{}},nativeRequire=createRequire(filename);modules.set(filename,m);
+   function localRequire(name){
+    if(name==='node:fs')return {...fs,readFileSync(file,...args){
+     const value=fs.readFileSync(file,...args);
+     return typeof file==='string'&&path.resolve(file)===css&&typeof value==='string'?endings(value):value;
+    }};
+    if(name.startsWith('./')&&name.endsWith('.cjs')){
+     const resolved=nativeRequire.resolve(name);
+     if(path.dirname(resolved)===__dirname)return load(resolved);
+    }
+    return nativeRequire(name);
+   }
+   const source=endings(fs.readFileSync(filename,'utf8'));
+   new Function('require','module','exports','__dirname','__filename',source)(localRequire,m,m.exports,path.dirname(filename),filename);
+   return m.exports;
+  }
+  return load(path.join(__dirname,'public-performance-candidate.cjs')).buildPublicPerformanceCandidate;
+ }
+ const expected=candidate.files.map(f=>({path:f.path,baselineSha256:f.baselineSha256,candidateSha256:f.candidateSha256}));
+ for(const eol of ['\n','\r\n']){
+  const rebuilt=generator(eol)(input);
+  assert.deepEqual(rebuilt.files.map(f=>({path:f.path,baselineSha256:f.baselineSha256,candidateSha256:f.candidateSha256})),expected,'Generated file digests depend on checkout line endings');
+  assert.deepEqual(rebuilt.summary,candidate.summary);
+  assert.equal(rebuilt.canPublish,false);
+ }
+});
