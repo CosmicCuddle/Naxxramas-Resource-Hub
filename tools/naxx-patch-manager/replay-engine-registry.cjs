@@ -81,20 +81,23 @@ function runStateWorker(request,root){
  return result;
 }
 function validateState(result){
- assert.ok(exact(result,['baseline','projection','publicHtml','assets']),'Invalid replay state');
+ assert.ok(exact(result,['baseline','projection','publicHtml','publicAssets','searchRepaired','assets']),'Invalid replay state');
  validateLegacyBaseline(result.baseline);
  assert.ok(result.projection&&Array.isArray(result.projection.releases),'Missing replay projection');
  assert.deepEqual(result.projection.releases.map(r=>r.version),result.baseline.publishedVersions);
  assert.ok(typeof result.publicHtml==='string'&&result.publicHtml.length>0&&result.publicHtml.length<=16*1024*1024,'Invalid replay public HTML');
  assert.ok(Array.isArray(result.assets)&&result.assets.length===2&&result.assets.every(a=>exact(a,['path','sha256'])&&/^[a-f0-9]{64}$/.test(a.sha256)),'Invalid replay asset digests');
  assert.deepEqual(result.assets.map(a=>a.path),['patch-notes/preview.js','patch-notes/presentation.js']);
+ assert.ok(typeof result.searchRepaired==='boolean'&&Array.isArray(result.publicAssets)&&result.publicAssets.length===2&&result.publicAssets.every(t=>typeof t==='string'),'Invalid replay asset state');
+ const {createHash}=require('node:crypto');
+ for(let i=0;i<2;i++)assert.equal(createHash('sha256').update(result.publicAssets[i],'utf8').digest('hex'),result.assets[i].sha256,'Reconstructed public asset bytes differ');
  return result;
 }
 function replayLegacyJournal(journalRoot,expectedHead,root){
  assert.ok(typeof journalRoot==='string'&&path.isAbsolute(journalRoot)&&typeof expectedHead==='string'&&/^[a-f0-9]{64}$/.test(expectedHead),'Invalid private journal request');
  const result=runStateWorker({journalRoot,expectedHead},root);
- assert.ok(exact(result,['journalHead','sequence','baseline','projection','publicHtml','assets'])&&result.journalHead===expectedHead&&Number.isSafeInteger(result.sequence)&&result.sequence>=0,'Invalid reconstructed journal state');
- validateState({baseline:result.baseline,projection:result.projection,publicHtml:result.publicHtml,assets:result.assets});
+ assert.ok(exact(result,['journalHead','sequence','baseline','projection','publicHtml','publicAssets','searchRepaired','assets'])&&result.journalHead===expectedHead&&Number.isSafeInteger(result.sequence)&&result.sequence>=0,'Invalid reconstructed journal state');
+ validateState({baseline:result.baseline,projection:result.projection,publicHtml:result.publicHtml,publicAssets:result.publicAssets,searchRepaired:result.searchRepaired,assets:result.assets});
  return result;
 }
 module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,replayLegacyState,replayLegacyJournal,validateLegacyBaseline};
