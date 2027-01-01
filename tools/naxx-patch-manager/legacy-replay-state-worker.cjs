@@ -26,7 +26,7 @@ function reconstruct(history,root){
   state={original:projection,originals,preview,presentation,sourceCommit:e.receipt.deploymentCommit,searchRepaired:true};
  }
  assert.deepEqual(baseline,{sourceCommit:state.sourceCommit,publishedVersions:state.original.releases.map(r=>r.version)});
- return {baseline,projection:state.original,assets:['patch-notes/preview.js','patch-notes/presentation.js'].map((p,i)=>({path:p,sha256:createHash('sha256').update(state.originals[i],'utf8').digest('hex')}))};
+ return {baseline,projection:state.original,publicHtml:state.preview.value.html,assets:['patch-notes/preview.js','patch-notes/presentation.js'].map((p,i)=>({path:p,sha256:createHash('sha256').update(state.originals[i],'utf8').digest('hex')}))};
 }
 if(require.main===module){
  try{
