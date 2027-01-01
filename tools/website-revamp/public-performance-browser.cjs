@@ -30,14 +30,15 @@ async function run(){
      bytes+=body.length;
      return route.fulfill({body,contentType:types[path.extname(p)]||'application/octet-stream'});
     });
-    const page=await ctx.newPage();
+    let page=await ctx.newPage();
     page.on('pageerror',()=>errors.push('pageerror'));
     const baselineStart=performance.now();
     await page.goto(origin+prefix+'patch-notes/',{waitUntil:'domcontentloaded',timeout:90000});
     await page.locator('[id="'+manifest.latest+'"]').waitFor({state:'attached',timeout:90000});
     const baselineReadyMs=Math.round(performance.now()-baselineStart),baselineBytes=bytes;
     assert.ok(requests.includes('patches/content.html'),'Baseline did not fetch native source');
-    useCandidate=true;requests.length=0;errors.length=0;bytes=0;
+    await page.close();useCandidate=true;requests.length=0;errors.length=0;bytes=0;
+    page=await ctx.newPage();page.on('pageerror',()=>errors.push('pageerror'));
     const start=performance.now();
     await page.goto(origin+prefix+'patch-notes/',{waitUntil:'domcontentloaded',timeout:90000});
     await page.locator('[id="'+manifest.latest+'"]').waitFor({state:'attached',timeout:90000});
@@ -48,12 +49,14 @@ async function run(){
     assert.ok(await page.evaluate(()=>document.body.classList.contains('runeforged-steel-ui')));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'Initial horizontal overflow');
     assert.ok(initialBytes<baselineBytes,'Candidate served bytes did not decrease');
-    await page.locator('#searchInput').fill('spell id 14251');
-    await page.locator('#globalSearchResults .global-search-result').first().waitFor({timeout:15000});
-    assert.ok((await page.locator('#globalSearchResults .global-search-result').first().innerText()).includes('Riposte'));
-    await page.locator('#searchInput').fill('ripotse');
-    assert.ok((await page.locator('#globalSearchResults .global-search-result').first().innerText()).includes('Riposte'));
-    await page.locator('#searchInput').press('Escape');
+    // Mobile global search may be collapsed; exercise its native input handler
+    // without assuming that the desktop search strip is visible.
+    for(const query of ['spell id 14251','ripotse']){
+     await page.evaluate(q=>{const input=document.getElementById('searchInput');input.value=q;input.dispatchEvent(new Event('input',{bubbles:true}));},query);
+     await page.locator('#globalSearchResults .global-search-result').first().waitFor({state:'attached',timeout:15000});
+     assert.ok((await page.locator('#globalSearchResults .global-search-result').first().textContent()).includes('Riposte'));
+    }
+    await page.evaluate(()=>closeGlobalSearch(true));
     await page.locator('.unified-advanced-search summary').click();
     const first=page.locator('.unified-filter-options input[type=checkbox]').first();
     await first.check();
