@@ -15,7 +15,7 @@ async function run(){
  try{
   for(const width of [1440,390]){
    const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
-   const requests=[],errors=[];let bytes=0,failOnce=false;
+   const requests=[],errors=[];let bytes=0,failOnce=false,useCandidate=false;
    try{
     await ctx.route('**/*',async route=>{
      const u=new URL(route.request().url());
@@ -25,13 +25,19 @@ async function run(){
      if(!/^[a-zA-Z0-9_.\/-]+$/.test(p)||p.split('/').some(s=>s==='..'||s==='.'))return route.abort();
      requests.push(p);
      if(p===old.path&&failOnce){failOnce=false;return route.fulfill({status:503,body:'Synthetic retry'});}
-     let body=overlay.get(p)??cache.get(p);
+     let body=(useCandidate?overlay.get(p):null)??cache.get(p);
      if(!body){try{body=readPinned(p);cache.set(p,body);}catch{return route.fulfill({status:404,body:'Not found'});}}
      bytes+=body.length;
      return route.fulfill({body,contentType:types[path.extname(p)]||'application/octet-stream'});
     });
     const page=await ctx.newPage();
     page.on('pageerror',()=>errors.push('pageerror'));
+    const baselineStart=performance.now();
+    await page.goto(origin+prefix+'patch-notes/',{waitUntil:'domcontentloaded',timeout:90000});
+    await page.locator('[id="'+manifest.latest+'"]').waitFor({state:'attached',timeout:90000});
+    const baselineReadyMs=Math.round(performance.now()-baselineStart),baselineBytes=bytes;
+    assert.ok(requests.includes('patches/content.html'),'Baseline did not fetch native source');
+    useCandidate=true;requests.length=0;errors.length=0;bytes=0;
     const start=performance.now();
     await page.goto(origin+prefix+'patch-notes/',{waitUntil:'domcontentloaded',timeout:90000});
     await page.locator('[id="'+manifest.latest+'"]').waitFor({state:'attached',timeout:90000});
@@ -41,6 +47,13 @@ async function run(){
     assert.ok(requests.some(p=>p.startsWith('patch-notes/data/shell/')));
     assert.ok(await page.evaluate(()=>document.body.classList.contains('runeforged-steel-ui')));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'Initial horizontal overflow');
+    assert.ok(initialBytes<baselineBytes,'Candidate served bytes did not decrease');
+    await page.locator('#searchInput').fill('spell id 14251');
+    await page.locator('#globalSearchResults .global-search-result').first().waitFor({timeout:15000});
+    assert.ok((await page.locator('#globalSearchResults .global-search-result').first().innerText()).includes('Riposte'));
+    await page.locator('#searchInput').fill('ripotse');
+    assert.ok((await page.locator('#globalSearchResults .global-search-result').first().innerText()).includes('Riposte'));
+    await page.locator('#searchInput').press('Escape');
     await page.locator('.unified-advanced-search summary').click();
     const first=page.locator('.unified-filter-options input[type=checkbox]').first();
     await first.check();
@@ -59,10 +72,10 @@ async function run(){
     assert.equal(requests.filter(p=>p===old.path).length,2);
     assert.equal(requests.filter(p=>p.startsWith('patch-notes/data/releases/')&&p!==old.path).length,1);
     assert.equal(errors.length,0);
-    results.push({width,readyMs,initialBytes,servedBytes:bytes,latestOnly:true,retry:true,filterUrl:true,theme:true});
+    results.push({width,baselineReadyMs,baselineBytes,readyMs,initialBytes,servedBytes:bytes,latestOnly:true,retry:true,filterUrl:true,globalSearch:true,theme:true});
    }finally{await ctx.close();}
   }
  }finally{await browser.close();}
- console.log(JSON.stringify({mode:'offline intercepted browser candidate',results,canPublish:false}));
+ console.log(JSON.stringify({mode:'offline intercepted paired comparison (HTTP cache disabled, baseline then candidate)',results,canPublish:false}));
 }
 run().catch(()=>{console.error('Public performance browser acceptance failed; inspect isolated fixture locally.');process.exitCode=1;});
