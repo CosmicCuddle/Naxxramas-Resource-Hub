@@ -105,10 +105,14 @@ function materializeSnapshot(snapshot,expectedHead,expectedManifest,destination,
 }
 function openJournal(root,options={}){
  directory(root);
- const {legacyRoot}=options;
+ const {legacyRoot,modularRoot}=options;
  function baselineFor(history){
   if(history.some(e=>e.operation==='source-transition'||Object.hasOwn(e,'engine'))){
    assert.ok(typeof legacyRoot==='string'&&path.isAbsolute(legacyRoot),'Versioned journal requires pinned original checkout');
+   if(history.some(e=>e.engine?.version===3)){
+    assert.ok(typeof modularRoot==='string'&&path.isAbsolute(modularRoot),'Modular journal requires pinned v3 checkout');
+    return require('./modular-publication-replay.cjs').publicationBaseline(history,legacyRoot,modularRoot);
+   }
    return require('./versioned-publication.cjs').publicationBaseline(history,legacyRoot);
   }
   return publicationBaseline(history);
