@@ -1,0 +1,58 @@
+'use strict';
+// Compatibility foundation: run legacy publication replay only from the
+// exact reviewed engine revision. No journal writes, publication or sends.
+// A clean trusted checkout is required; this is not a hostile-code sandbox.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const LEGACY=Object.freeze({
+ version:1,
+ commit:'3bf068aecd0cc3f2cede467697abd62ab0ef975a',
+ sourceBaseline:'98c34f38a51a7dea37bd082fc4a95e457870e4f4',
+ historicalBaseline:'c898f0f9a057f492608ad6d2d0b24cb2e8c6497b'
+});
+const keys=['operation','draft','review','assetApproval','receipt'];
+const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(n=>Object.hasOwn(o,n));
+function engineForRecord(record){
+ assert.ok(exact(record,keys),'Unknown publication record format; no engine fallback');
+ assert.ok(['edit','historical-edit','first-publication'].includes(record.operation),'Unknown legacy operation');
+ return LEGACY;
+}
+function cleanEnvironment(){
+ const env={...process.env};
+ for(const key of Object.keys(env))if(/^GIT_/i.test(key)||/^NODE_(OPTIONS|PATH)$/i.test(key))delete env[key];
+ return env;
+}
+function verifyLegacyCheckout(root){
+ const cwd=fs.realpathSync(root),env=cleanEnvironment();
+ const git=(...args)=>execFileSync('git',['-C',cwd,...args],{env,encoding:'utf8',timeout:30000,maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']});
+ try{
+  assert.equal(fs.realpathSync(git('rev-parse','--show-toplevel').trim()),cwd);
+  assert.equal(git('rev-parse','HEAD').trim(),LEGACY.commit);
+  assert.equal(git('rev-parse','--abbrev-ref','HEAD').trim(),'HEAD');
+  assert.equal(git('status','--porcelain=v1','--untracked-files=all','--ignored=matching'),'');
+  for(const entry of git('ls-files','-v','-z').split('\0').filter(Boolean))assert.equal(entry[0],'H');
+  for(const ref of [LEGACY.sourceBaseline,LEGACY.historicalBaseline])git('cat-file','-e',ref+'^{commit}');
+ }catch{
+  throw Error('Legacy replay requires the exact clean detached engine checkout and historical objects');
+ }
+ return cwd;
+}
+function replayLegacy(history,root){
+ assert.ok(Array.isArray(history)&&history.length<=100,'Invalid legacy history');
+ for(const record of history)engineForRecord(record);
+ const cwd=verifyLegacyCheckout(root);
+ // Use the original full dependency tree, not current renderer modules.
+ // Private draft content is sent only over stdin, never command arguments.
+ const worker="const fs=require('node:fs');const h=JSON.parse(fs.readFileSync(0,'utf8'));const r=require('./tools/naxx-patch-manager/release-history.cjs').publicationBaseline(h);process.stdout.write(JSON.stringify(r));";
+ let result;
+ try{
+  result=JSON.parse(execFileSync(process.execPath,['-e',worker],{cwd,env:cleanEnvironment(),input:JSON.stringify(history),encoding:'utf8',timeout:120000,maxBuffer:1024*1024,stdio:['pipe','pipe','pipe']}));
+ }catch{
+  // Do not echo worker errors; those could contain private draft text.
+  throw Error('Pinned legacy replay failed; review privately');
+ }
+ assert.ok(exact(result,['sourceCommit','publishedVersions'])&&/^[a-f0-9]{40}$/.test(result.sourceCommit)&&Array.isArray(result.publishedVersions)&&result.publishedVersions.every(v=>typeof v==='string'&&/^\d+(\.\d+){4}$/.test(v)),'Unexpected legacy replay response');
+ return result;
+}
+module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy};
