@@ -65,20 +65,35 @@ function replayLegacy(history,root){
 function replayLegacyState(history,root){
  assert.ok(Array.isArray(history)&&history.length<=100,'Invalid legacy history');
  for(const record of history)engineForRecord(record);
+ const result=runStateWorker(history,root);
+ validateState(result);
+ if(history.length)assert.deepEqual(result.assets,history.at(-1).receipt.observedFiles);
+ return result;
+}
+function runStateWorker(request,root){
  const cwd=verifyLegacyCheckout(root);
  let result;
  try{
-  result=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'legacy-replay-state-worker.cjs')],{cwd,env:cleanEnvironment(),input:JSON.stringify(history),encoding:'utf8',timeout:180000,maxBuffer:32*1024*1024,stdio:['pipe','pipe','pipe']}));
+  result=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'legacy-replay-state-worker.cjs')],{cwd,env:cleanEnvironment(),input:JSON.stringify(request),encoding:'utf8',timeout:180000,maxBuffer:32*1024*1024,stdio:['pipe','pipe','pipe']}));
  }catch{
   throw Error('Pinned archive reconstruction failed; review privately');
  }
+ return result;
+}
+function validateState(result){
  assert.ok(exact(result,['baseline','projection','assets']),'Invalid replay state');
  validateLegacyBaseline(result.baseline);
  assert.ok(result.projection&&Array.isArray(result.projection.releases),'Missing replay projection');
  assert.deepEqual(result.projection.releases.map(r=>r.version),result.baseline.publishedVersions);
  assert.ok(Array.isArray(result.assets)&&result.assets.length===2&&result.assets.every(a=>exact(a,['path','sha256'])&&/^[a-f0-9]{64}$/.test(a.sha256)),'Invalid replay asset digests');
  assert.deepEqual(result.assets.map(a=>a.path),['patch-notes/preview.js','patch-notes/presentation.js']);
- if(history.length)assert.deepEqual(result.assets,history.at(-1).receipt.observedFiles);
  return result;
 }
-module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,replayLegacyState,validateLegacyBaseline};
+function replayLegacyJournal(journalRoot,expectedHead,root){
+ assert.ok(typeof journalRoot==='string'&&path.isAbsolute(journalRoot)&&typeof expectedHead==='string'&&/^[a-f0-9]{64}$/.test(expectedHead),'Invalid private journal request');
+ const result=runStateWorker({journalRoot,expectedHead},root);
+ assert.ok(exact(result,['journalHead','sequence','baseline','projection','assets'])&&result.journalHead===expectedHead&&Number.isSafeInteger(result.sequence)&&result.sequence>=0,'Invalid reconstructed journal state');
+ validateState({baseline:result.baseline,projection:result.projection,assets:result.assets});
+ return result;
+}
+module.exports={LEGACY,engineForRecord,verifyLegacyCheckout,replayLegacy,replayLegacyState,replayLegacyJournal,validateLegacyBaseline};
