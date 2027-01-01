@@ -25,7 +25,7 @@ function buildPublicPerformanceCandidate({nativeSource,nativeSourceSha256,loader
  assert.equal(sha(nativeSource),nativeSourceSha256,'Native source digest changed');
  assert.equal(sha(loader),loaderSha256,'Native loader digest changed');
  assert.equal(sha(stylesheet),stylesheetSha256,'Native stylesheet digest changed');
- const addition=fs.readFileSync(path.join(__dirname,'advanced-preview.css'),'utf8');
+ const addition=fs.readFileSync(path.join(__dirname,'advanced-preview.css'),'utf8').replace(/\r\n/g,'\n');
  const css=stylesheet+'\n'+addition;
  const slim=buildSlimPublicShell(nativeSource),modular=buildModularPreview(archiveState);
  const shellPath='patch-notes/data/shell/'+slim.summary.shellSha256+'.html',newLoader=adaptSlimLoader(loader,shellPath);
