@@ -84,7 +84,7 @@ function mergeChangeLevelGlobal(native,data){
   const key=c.releaseId+'\0'+c.target;
   if(rows.has(key))throw Error('Duplicate change identity');
   if(!/^[a-zA-Z0-9_-]+$/.test(c.target))throw Error('Invalid patch target');
-  rows.set(key,{kind:'unifiedPatch',title:c.title,section:'Patch Notes',badge:'Patch '+c.version,snippet:'Patch '+c.version,haystack:c.haystack,target:c.target});
+  rows.set(key,{kind:'unifiedPatch',title:c.title,section:'Patch Notes',badge:'Patch '+c.version,snippet:'Patch '+c.version,haystack:c.haystack,target:c.target,releaseId:c.releaseId});
  }
  return [...kept,{kind:'unifiedPatch',title:'Patch Notes',section:'Patch Notes',badge:'Page',snippet:'Historical patch archive',haystack:'patch notes patches change notes',target:''},...rows.values()];
 }
