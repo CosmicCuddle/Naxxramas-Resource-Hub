@@ -11,7 +11,7 @@ function parseEmbedded(source){
  assert.equal(matches.length,1,'Expected one native embedded data block');
  const m=matches[0],body=m[1].trim();
  assert.ok(body.startsWith(marker)&&body.endsWith(';'),'Unexpected embedded data format');
- const data=JSON.parse(body.slice(marker.length,-1));
+ let data;try{data=JSON.parse(body.slice(marker.length,-1));}catch{throw Error('Invalid native embedded data');}
  assert.ok(data&&Array.isArray(data.resources),'Native resource inventory missing');
  return {data,before:source.slice(0,m.index),after:source.slice(m.index+m[0].length)};
 }
@@ -65,7 +65,7 @@ function buildSlimPublicShell(source){
  // changing any original resource, description, image name or metadata.
  const exported=JSON.stringify(publicData);
  for(const r of refs)r.target.data=r.original;
- assert.deepEqual(publicData,data,'Native data changed outside image fields');
+ assert.ok(JSON.stringify(publicData)===JSON.stringify(data),'Native data changed outside image fields');
  const slimData=JSON.parse(exported);
  // Never replicate the existing client-side password into the new shell.
  // This is not a security boundary or a revocation of the old source.
@@ -79,7 +79,7 @@ function buildSlimPublicShell(source){
  shell=replaceOnce(shell,'function enterVisualAdminMode(){','function enterVisualAdminMode(){\n  return;');
  assert.ok(!shell.includes(data.adminPassword),'Legacy credential remains in generated shell');
  const restored=parseEmbedded(shell).data;
- assert.equal(restored.adminPassword,null);
+ assert.ok(restored.adminPassword===null,'Legacy credential field must be disabled');
  const paths=[...assets.values()].sort((a,b)=>a.path.localeCompare(b.path));
  return {shell,files:paths,summary:{sourceSha256:sha(source),shellSha256:sha(shell),sourceBytes:Buffer.byteLength(source),shellBytes:Buffer.byteLength(shell),mediaReferences:refs.length,uniqueImages:paths.length,mediaBytes:paths.reduce((n,x)=>n+x.bytes.length,0)},canPublish:false,canAnnounce:false};
 }
