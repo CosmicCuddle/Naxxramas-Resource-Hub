@@ -7,6 +7,7 @@ const {splitPayload,replacePayload}=require('../naxx-patch-manager/archive-publi
 const {splitPublicArchive}=require('./modular-public-archive.cjs');
 const {releaseReader}=require('./release-reader.cjs');
 const {mountLazyArchive}=require('./lazy-archive-mount.cjs');
+const functionSource=fn=>Function.prototype.toString.call(fn).replace(/\r\n/g,'\n');
 const sha=t=>createHash('sha256').update(t,'utf8').digest('hex');
 function replaceOnce(text,before,after){
  assert.equal(text.split(before).length,2,'Unexpected modular loader marker');
@@ -21,7 +22,7 @@ function buildModularPreview(state){
  // empty shell, retain the existing native presentation and search lifecycle.
  let text=replacePayload(original,{html:modular.manifest.prefix+modular.manifest.suffix,manifest:modular.manifest});
  text=replaceOnce(text,'let disconnect=()=>{},disposeSearch=()=>{},root;','let disconnect=()=>{},disposeSearch=()=>{},disposeLazy=()=>{},root;');
- text=replaceOnce(text,'disconnect=bindLinks(root);','disconnect=bindLinks(root);const win=root.ownerDocument.defaultView;const reader=('+releaseReader.toString()+')(inputs.manifest,new URL("/Naxxramas-Resource-Hub/",win.location.origin).href,win.fetch.bind(win),win.crypto);disposeLazy=('+mountLazyArchive.toString()+')(root,inputs.manifest,reader);');
+ text=replaceOnce(text,'disconnect=bindLinks(root);','disconnect=bindLinks(root);const win=root.ownerDocument.defaultView;const reader=('+functionSource(releaseReader)+')(inputs.manifest,new URL("/Naxxramas-Resource-Hub/",win.location.origin).href,win.fetch.bind(win),win.crypto);disposeLazy=('+functionSource(mountLazyArchive)+')(root,inputs.manifest,reader);');
  text=replaceOnce(text,'}catch(e){disposeSearch();disconnect();','}catch(e){disposeLazy();disposeSearch();disconnect();');
  text=replaceOnce(text,'disposed=true;disposeSearch();disconnect();','disposed=true;disposeLazy();disposeSearch();disconnect();');
  text=replaceOnce(text,"win.addEventListener('hashchange',revealHash);","win.addEventListener('hashchange',revealHash);win.addEventListener('naxx-patch-release-navigate',revealHash);");
