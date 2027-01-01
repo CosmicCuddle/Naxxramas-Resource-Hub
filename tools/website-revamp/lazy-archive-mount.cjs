@@ -11,7 +11,7 @@ function mountLazyArchive(root,manifest,reader){
   const button=doc.createElement('button');button.type='button';button.className='change-note-index-button';button.textContent='Load patch '+r.version;
   const status=doc.createElement('p');status.setAttribute('role','status');status.className='unified-search-status';
   slot.append(button,status);body.append(slot);slots.set(r.id,{slot,button,status});
-  button.addEventListener('click',()=>{load(r.id).catch(()=>{});});
+  button.addEventListener('click',()=>{if(reader.owner(hashId())===r.id)navigate();else load(r.id).catch(()=>{});});
  }
  function load(id){
   if(disposed)return Promise.reject(Error('Archive disposed'));
