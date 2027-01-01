@@ -2,7 +2,7 @@
 // Read-only exact modular deployment verifier. No credentials, writes, journal
 // append or announcement. The offline seam is not proof of live publication.
 const assert=require('node:assert/strict'),{createHash,randomUUID}=require('node:crypto');
-const {prepareTransitionFromJournal,inventory}=require('./modular-publication-review.cjs');
+const {inventory}=require('./modular-publication-review.cjs');
 const API='https://api.github.com/repos/CosmicCuddle/Naxxramas-Resource-Hub',RAW='https://raw.githubusercontent.com/CosmicCuddle/Naxxramas-Resource-Hub/',SITE='https://cosmiccuddle.github.io/Naxxramas-Resource-Hub/';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
@@ -27,14 +27,19 @@ async function verifyUsing(review,input,fetcher){
  assert.ok(exact(input,['deploymentCommit','assetApproval'])&&hex(input.deploymentCommit,40),'Invalid deployment request');
  approved(review,input.assetApproval);
  const m=review.manifest,commit=input.deploymentCommit,baseline=m.sourceCommit;
- assert.ok(m.operation==='source-transition'&&m.engine.version===3&&hex(baseline,40)&&baseline!==commit&&m.beforeArchiveSha256===m.afterArchiveSha256,'Invalid modular transition');
+ assert.ok(['source-transition','edit','first-publication'].includes(m.operation)&&m.engine.version===3&&hex(baseline,40)&&baseline!==commit&&hex(m.beforeArchiveSha256,64)&&hex(m.afterArchiveSha256,64),'Invalid modular publication');
+ assert.equal(m.beforeArchiveSha256===m.afterArchiveSha256,m.operation==='source-transition','Unexpected archive projection change');
  const map=inventory(m.inventory),active=inventory(m.active);
  assert.ok(m.changes.length>0&&m.changes.length<=100,'Transition diff exceeds verification scope');
- assert.equal(m.retained.length,0,'Initial transition must not contain prior modular assets');
- assert.equal(active.size,map.size);
+ assert.ok(Array.isArray(m.retained),'Invalid retained inventory');
+ if(m.operation==='source-transition')assert.equal(m.retained.length,0,'Initial transition must not contain prior modular assets');
+ const retained=new Map();
+ for(const f of m.retained){assert.ok(f.path.startsWith('patch-notes/data/')&&!active.has(f.path)&&!retained.has(f.path)&&map.get(f.path)===f.sha256,'Invalid retained immutable asset');retained.set(f.path,f.sha256);}
+ assert.equal(active.size+retained.size,map.size,'Incomplete active/retained inventory');
+ for(const [p,digest] of active)assert.equal(map.get(p),digest,'Active asset differs');
  const changes=new Map(m.changes.map(f=>[f.path,f]));
  assert.equal(changes.size,m.changes.length);
- for(const f of m.changes)assert.equal(map.get(f.path),f.afterSha256,'Changed asset not bound to inventory');
+ for(const f of m.changes){assert.ok(active.get(f.path)===f.afterSha256&&!retained.has(f.path)&&(f.beforeSha256===null||hex(f.beforeSha256,64))&&f.beforeSha256!==f.afterSha256,'Changed asset not bound to inventory');if(f.path.startsWith('patch-notes/data/'))assert.equal(f.beforeSha256,null,'Immutable asset cannot be replaced');}
  const checkMain=async()=>{
   const ref=await read(fetcher,API+'/git/ref/heads/main',{json:true});
   assert.ok(ref.ref==='refs/heads/main'&&ref.object?.type==='commit'&&ref.object.sha===commit,'Public main changed');
@@ -73,12 +78,32 @@ async function verifyUsing(review,input,fetcher){
  await checkMain();
  return {evidence:{deploymentCommit:commit,parents:[baseline],manifestSha256:review.manifestSha256,changedFiles:m.changes,observedFiles,checkedDependencies},canPublish:false,canAnnounce:false,canAppend:false};
 }
-async function verifyModularTransition({journalRoot,expectedHead,legacyRoot,engine,input}){
- const params={journalRoot,expectedHead,legacyRoot,engine};
- const review=prepareTransitionFromJournal(params);
- const result=await verifyUsing(review,structuredClone(input),globalThis.fetch);
- const again=prepareTransitionFromJournal(params);
- assert.equal(again.manifestSha256,review.manifestSha256,'Journal or source changed during verification');
- return {review:{manifest:review.manifest,manifestSha256:review.manifestSha256},...result};
+
+function journalContext(journalRoot,expectedHead,legacyRoot,modularRoot){
+ const {openJournal}=require('./publication-journal.cjs');
+ const {validateLedger}=require('./announcement-policy.cjs');
+ const journal=openJournal(journalRoot,{legacyRoot,modularRoot}),snapshot=journal.read(expectedHead);
+ assert.ok(![...validateLedger(snapshot.ledger).values()].some(e=>['claimed','uncertain'].includes(e.kind)),'Unresolved announcement requires review before publication');
+ return {journal,snapshot};
 }
-module.exports={API,RAW,SITE,verifyUsing,verifyModularTransition};
+async function verifyModularTransition({journalRoot,expectedHead,legacyRoot,modularRoot,input}){
+ const {prepareTransition}=require('./modular-publication-replay.cjs'),{MODULAR}=require('./modular-engine-registry.cjs');
+ const {journal,snapshot}=journalContext(journalRoot,expectedHead,legacyRoot,modularRoot);
+ const review=prepareTransition(snapshot.history,expectedHead,legacyRoot,modularRoot);
+ const safeInput=structuredClone(input),result=await verifyUsing(review,safeInput,globalThis.fetch);
+ const again=journal.read(expectedHead);
+ assert.deepEqual(again,snapshot,'Journal changed during verification');
+ const record={operation:'source-transition',engine:{...MODULAR},review:{manifest:review.manifest,manifestSha256:review.manifestSha256},assetApproval:safeInput.assetApproval,receipt:result.evidence};
+ return {record,...result};
+}
+async function verifyModularPublication({journalRoot,expectedHead,legacyRoot,modularRoot,operation,draft,review,input}){
+ const {preparePublication}=require('./modular-publication-replay.cjs'),{MODULAR}=require('./modular-engine-registry.cjs');
+ const {journal,snapshot}=journalContext(journalRoot,expectedHead,legacyRoot,modularRoot);
+ const request=structuredClone({operation,draft,review,input});
+ const candidate=preparePublication(request.operation,request.draft,request.review,snapshot.history,legacyRoot,modularRoot);
+ const result=await verifyUsing(candidate,request.input,globalThis.fetch);
+ assert.deepEqual(journal.read(expectedHead),snapshot,'Journal changed during verification');
+ const record={operation:request.operation,engine:{...MODULAR},draft:request.draft,review:request.review,assetApproval:request.input.assetApproval,receipt:result.evidence};
+ return {record,...result};
+}
+module.exports={API,RAW,SITE,verifyUsing,verifyModularTransition,verifyModularPublication};
