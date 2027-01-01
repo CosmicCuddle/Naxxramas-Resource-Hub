@@ -6,6 +6,7 @@ const {execFileSync}=require('node:child_process');
 const {LEGACY,verifyLegacyCheckout}=require('./replay-engine-registry.cjs');
 const {MODULAR,verifyModularCheckout,cleanEnv}=require('./modular-engine-registry.cjs');
 const {prepareTransition,publicationBaseline,preparePublication,listTargets}=require('./modular-publication-replay.cjs');
+const {createJournal,openJournal,genesis,materializeSnapshot}=require('./publication-journal.cjs');
 const approval=c=>({manifestSha256:c.manifestSha256,ownerReference:'Synthetic only',confirmed:true});
 function receipt(c,commit){return {deploymentCommit:commit,parents:[c.manifest.sourceCommit],manifestSha256:c.manifestSha256,changedFiles:c.manifest.changes,observedFiles:c.manifest.inventory,checkedDependencies:c.manifest.nativeDependencies};}
 function editFor(list,target,id,description){return {sourceCommit:list.sourceCommit,releaseId:list.releaseId,editId:id,corrections:[{target:target.target,previousSha256:target.descriptionSha256,description}],additions:[]};}
@@ -29,15 +30,22 @@ test('pinned modular replay preserves original receipts through transition, edit
   }
   const tree=git(['write-tree']),predecessor=git(['commit-tree',tree,'-p',LEGACY.sourceBaseline], 'Synthetic predecessor\n');
   const originalRecord={operation:'edit',draft:edit,review:null,assetApproval:approval(first),receipt:{status:'verified-live',baselineCommit:list.sourceCommit,deploymentCommit:predecessor,manifestSha256:first.manifestSha256,observedFiles:old.fileDigests(first),reference:'Synthetic only'}};
-  const prefix=[originalRecord],originalBytes=JSON.stringify(prefix);
-  const transition=prepareTransition(prefix,'c'.repeat(64),legacy,modular);
+  const journalRoot=path.join(dir,'journal');createJournal(journalRoot);
+  const options={legacyRoot:legacy,modularRoot:modular},journal=openJournal(journalRoot,options);
+  const initial=journal.appendPublication(genesis,originalRecord);
+  const prefix=initial.history,originalBytes=JSON.stringify(prefix),prefixSnapshot=journal.exportSnapshot(initial.head);
+  const transition=prepareTransition(prefix,initial.head,legacy,modular);
   assert.equal(transition.manifest.engine.commit,MODULAR.commit);
   assert.equal(transition.manifest.sourceCommit,predecessor);
   assert.equal(transition.manifest.beforeArchiveSha256,transition.manifest.afterArchiveSha256);
   assert.equal(transition.manifest.inventory.length,88);
   assert.equal(transition.manifest.nativeDependencies.length,9);
   const event={operation:'source-transition',engine:MODULAR,review:{manifest:transition.manifest,manifestSha256:transition.manifestSha256},assetApproval:approval(transition),receipt:receipt(transition,'b'.repeat(40))};
-  const history=[...prefix,event];
+  assert.throws(()=>journal.appendSourceTransition(genesis,event),/head conflict/);
+  const migrated=journal.appendSourceTransition(initial.head,event);
+  assert.equal(migrated.sequence,2);assert.equal(migrated.ledger.length,0);
+  assert.throws(()=>openJournal(journalRoot,{legacyRoot:legacy}).read(migrated.head),/pinned v3 checkout/);
+  const history=[...migrated.history];
   const baseline=publicationBaseline(history,legacy,modular);
   assert.equal(baseline.sourceCommit,'b'.repeat(40));assert.equal(baseline.publishedVersions.length,7);
   const current=listTargets(list.releaseId,history,legacy,modular),now=current.targets.find(t=>t.target===target.target);
@@ -49,7 +57,8 @@ test('pinned modular replay preserves original receipts through transition, edit
   assert.ok(edited.manifest.retained.some(f=>f.path.startsWith('patch-notes/data/releases/')));
   assert.ok(edited.manifest.changes.every(f=>!f.path.startsWith('patch-notes/data/media/')));
   const editRecord={operation:'edit',engine:MODULAR,draft:quiet,review:null,assetApproval:approval(edited),receipt:receipt(edited,'d'.repeat(40))};
-  history.push(editRecord);
+  const savedEdit=journal.appendPublication(migrated.head,editRecord);
+  assert.equal(savedEdit.sequence,3);history.push(editRecord);
   assert.throws(()=>preparePublication('edit',quiet,null,history,legacy,modular),/Duplicate edit/);
   const updated=publicationBaseline(history,legacy,modular);
   let draft=model.createDraft({version:'1.0.7.0.0',title:'Synthetic release',entryDate:'2027-01-01'});
@@ -61,7 +70,14 @@ test('pinned modular replay preserves original receipts through transition, edit
   assert.ok(published.files.some(f=>f.path.startsWith('patch-notes/data/releases/')&&f.text?.includes('Synthetic modular release content')));
   assert.ok(published.files.some(f=>f.path.startsWith('patch-notes/data/releases/')&&f.text?.includes(quiet.corrections[0].description)));
   assert.ok(edited.manifest.inventory.every(f=>published.manifest.inventory.some(x=>x.path===f.path&&(x.path.startsWith('patch-notes/data/')?x.sha256===f.sha256:true))));
-  history.push({operation:'first-publication',engine:MODULAR,draft,review:reviewed,assetApproval:approval(published),receipt:receipt(published,'e'.repeat(40))});
+  const releaseRecord={operation:'first-publication',engine:MODULAR,draft,review:reviewed,assetApproval:approval(published),receipt:receipt(published,'e'.repeat(40))};
+  const saved=journal.appendPublication(savedEdit.head,releaseRecord);history.push(releaseRecord);
+  assert.equal(saved.sequence,4);assert.equal(saved.ledger.length,0);
+  assert.throws(()=>journal.reserveAnnouncement(saved.head,{manifestSha256:published.manifestSha256,deploymentCommit:'e'.repeat(40),ownerReference:'Synthetic only',confirmed:true}),/unapproved versioned/);
+  const snapshot=journal.exportSnapshot(saved.head);
+  assert.deepEqual(snapshot.files.slice(0,prefixSnapshot.files.length),prefixSnapshot.files);
+  const restoredRoot=path.join(dir,'restored');materializeSnapshot(snapshot,saved.head,snapshot.manifestSha256,restoredRoot,options);
+  assert.deepEqual(openJournal(restoredRoot,options).read(saved.head),saved);
   const final=publicationBaseline(history,legacy,modular);assert.equal(final.sourceCommit,'e'.repeat(40));assert.equal(final.publishedVersions.length,8);
   assert.equal(JSON.stringify(history.slice(0,1)),originalBytes);
   const bad=structuredClone(history);bad.at(-1).receipt.observedFiles[0].sha256='0'.repeat(64);
