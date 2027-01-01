@@ -1,0 +1,51 @@
+name: Website publication replay compatibility — consolidated review
+on:
+  push:
+    branches: [dev/website-publication-replay-validation]
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/dev/website-publication-replay-validation'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch exact original engine and archive inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/CosmicCuddle/Naxxramas-Resource-Hub.git 3bf068aecd0cc3f2cede467697abd62ab0ef975a 98c34f38a51a7dea37bd082fc4a95e457870e4f4 c898f0f9a057f492608ad6d2d0b24cb2e8c6497b
+          git worktree add --detach "$RUNNER_TEMP/naxx-pinned-v1" 3bf068aecd0cc3f2cede467697abd62ab0ef975a
+          test "$(git -C "$RUNNER_TEMP/naxx-pinned-v1" rev-parse HEAD)" = "3bf068aecd0cc3f2cede467697abd62ab0ef975a"
+          node -e "const fs=require('node:fs'),p=require('node:path');fs.appendFileSync(process.env.GITHUB_ENV,'NAXX_PINNED_REPLAY_ROOT='+fs.realpathSync(p.join(process.env.RUNNER_TEMP,'naxx-pinned-v1'))+'\\n')"
+      - name: Original publication and journal regression suite
+        shell: bash
+        run: |
+          node --test --test-concurrency=1 \
+            tools/naxx-patch-manager/release-history.test.cjs \
+            tools/naxx-patch-manager/publication-journal.test.cjs \
+            tools/naxx-patch-manager/release-runner.test.cjs \
+            tools/naxx-patch-manager/live-publication-verifier.test.cjs \
+            tools/naxx-patch-manager/announcement-policy.test.cjs \
+            tools/naxx-patch-manager/archive-publication-review.test.cjs \
+            tools/naxx-patch-manager/quiet-edit-review.test.cjs
+      - name: Versioned replay, transition and recovery regression
+        shell: bash
+        run: |
+          node --test --test-concurrency=1 \
+            tools/naxx-patch-manager/replay-engine-registry.test.cjs \
+            tools/naxx-patch-manager/source-transition-review.test.cjs \
+            tools/naxx-patch-manager/canonical-transition-verifier.test.cjs \
+            tools/naxx-patch-manager/pinned-replay.integration.cjs
