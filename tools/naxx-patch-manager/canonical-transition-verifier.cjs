@@ -12,7 +12,9 @@ const ARCHIVE='patch-notes/data/archive.json';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
-const bytes=projection=>Buffer.from(JSON.stringify(projection,null,2)+'\n','utf8');
+// Only already-rendered public HTML is exported. Internal projection fields,
+// including disabled download URLs and source metadata, remain private.
+const bytes=html=>Buffer.from(JSON.stringify({format:1,html},null,2)+'\n','utf8');
 async function read(fetcher,url,{json=false,missing=false}={}){
  const r=await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Cache-Control':'no-cache','Accept':json?'application/vnd.github+json':'*/*'},signal:AbortSignal.timeout(30000)});
  assert.ok(!r.redirected&&(!r.url||r.url===url)&&!r.headers.get('link'),'Unexpected response, redirect or pagination');
@@ -30,7 +32,8 @@ function validateState(state){
 }
 function prepareFromState(state,targetEngine){
  validateState(state);
- const archive=bytes(state.projection);
+ assert.ok(typeof state.publicHtml==='string'&&state.publicHtml.length>0,'Missing replayed public HTML');
+ const archive=bytes(state.publicHtml);
  const review=prepareSourceTransition({journalHead:state.journalHead,sourceCommit:state.baseline.sourceCommit,archiveSha256:projectionDigest(state.projection)},state.projection,state.projection,[{path:ARCHIVE,beforeSha256:null,afterSha256:sha(archive)}],targetEngine);
  return {review,archive};
 }
@@ -59,8 +62,11 @@ async function verifyUsing(state,input,fetcher){
  const committed=await read(fetcher,RAW+commit+'/'+ARCHIVE),observed=await read(fetcher,liveUrl(ARCHIVE));
  assert.deepEqual(committed,archive,'Committed canonical archive differs');
  assert.deepEqual(observed,archive,'Live canonical archive differs');
- const projection=JSON.parse(observed.toString('utf8'));
- const evidence={deploymentCommit:commit,parents,changedFiles:[{path:ARCHIVE,beforeSha256:null,afterSha256:sha(committed)}],observedFiles:[{path:ARCHIVE,sha256:sha(observed)}],archiveSha256:projectionDigest(projection)};
+ const exported=JSON.parse(observed.toString('utf8'));
+ assert.deepEqual(exported,{format:1,html:state.publicHtml},'Public export shape or content differs');
+ // The original asset hashes prove the entire approved v1 baseline is retained;
+ // the exact independently observed export contains only that rendered HTML.
+ const evidence={deploymentCommit:commit,parents,changedFiles:[{path:ARCHIVE,beforeSha256:null,afterSha256:sha(committed)}],observedFiles:[{path:ARCHIVE,sha256:sha(observed)}],archiveSha256:projectionDigest(state.projection)};
  checkTransitionAttestation(review,input.assetApproval,evidence);
  await checkMain();
  return {review,evidence,canPublish:false,canAnnounce:false,canAppend:false};
