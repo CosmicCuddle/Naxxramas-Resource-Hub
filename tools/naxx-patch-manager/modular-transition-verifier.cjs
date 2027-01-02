@@ -79,10 +79,10 @@ async function verifyUsing(review,input,fetcher){
  return {evidence:{deploymentCommit:commit,parents:[baseline],manifestSha256:review.manifestSha256,changedFiles:m.changes,observedFiles,checkedDependencies},canPublish:false,canAnnounce:false,canAppend:false};
 }
 
-function journalContext(journalRoot,expectedHead,legacyRoot,modularRoot){
+function journalContext(journalRoot,expectedHead,legacyRoot,modularRoot,nativeRoot){
  const {openJournal}=require('./publication-journal.cjs');
  const {validateLedger}=require('./announcement-policy.cjs');
- const journal=openJournal(journalRoot,{legacyRoot,modularRoot}),snapshot=journal.read(expectedHead);
+ const journal=openJournal(journalRoot,{legacyRoot,modularRoot,nativeRoot}),snapshot=journal.read(expectedHead);
  assert.ok(![...validateLedger(snapshot.ledger).values()].some(e=>['claimed','uncertain'].includes(e.kind)),'Unresolved announcement requires review before publication');
  return {journal,snapshot};
 }
@@ -96,14 +96,59 @@ async function verifyModularTransition({journalRoot,expectedHead,legacyRoot,modu
  const record={operation:'source-transition',engine:{...MODULAR},review:{manifest:review.manifest,manifestSha256:review.manifestSha256},assetApproval:safeInput.assetApproval,receipt:result.evidence};
  return {record,...result};
 }
-async function verifyModularPublication({journalRoot,expectedHead,legacyRoot,modularRoot,operation,draft,review,input}){
+async function verifyModularPublication({journalRoot,expectedHead,legacyRoot,modularRoot,nativeRoot,operation,draft,review,input}){
  const {preparePublication}=require('./modular-publication-replay.cjs'),{MODULAR}=require('./modular-engine-registry.cjs');
- const {journal,snapshot}=journalContext(journalRoot,expectedHead,legacyRoot,modularRoot);
+ const {journal,snapshot}=journalContext(journalRoot,expectedHead,legacyRoot,modularRoot,nativeRoot);
  const request=structuredClone({operation,draft,review,input});
- const candidate=preparePublication(request.operation,request.draft,request.review,snapshot.history,legacyRoot,modularRoot);
+ const candidate=preparePublication(request.operation,request.draft,request.review,snapshot.history,legacyRoot,modularRoot,nativeRoot);
  const result=await verifyUsing(candidate,request.input,globalThis.fetch);
  assert.deepEqual(journal.read(expectedHead),snapshot,'Journal changed during verification');
  const record={operation:request.operation,engine:{...MODULAR},draft:request.draft,review:request.review,assetApproval:request.input.assetApproval,receipt:result.evidence};
  return {record,...result};
 }
-module.exports={API,RAW,SITE,verifyUsing,verifyModularTransition,verifyModularPublication};
+// Native changes are separate from archive edits. Verify the exact local
+// Git tree as well as the actual public source and Pages deployment.
+async function verifyNativeSync({journalRoot,expectedHead,legacyRoot,modularRoot,nativeRoot,updates,input}){
+ const {prepareNativeSync}=require('./modular-publication-replay.cjs');
+ const {NATIVE,verifyNativeCommit}=require('./native-sync-replay.cjs');
+ const {verifyModularCheckout}=require('./modular-engine-registry.cjs');
+ const {journal,snapshot}=journalContext(journalRoot,expectedHead,legacyRoot,modularRoot,nativeRoot);
+ const request=structuredClone({updates,input});
+ assert.ok(exact(request.input,['deploymentCommit','assetApproval'])&&hex(request.input.deploymentCommit,40),'Invalid native deployment request');
+ const review=prepareNativeSync({journalHead:expectedHead,sourceCommit:snapshot.baseline.sourceCommit,updates:request.updates},snapshot.history,legacyRoot,modularRoot,nativeRoot);
+ approved(review,request.input.assetApproval);
+ const m=review.manifest,commit=request.input.deploymentCommit,baseline=m.sourceCommit;
+ const gitEvidence=verifyNativeCommit(verifyModularCheckout(modularRoot),review,commit);
+ const fetcher=globalThis.fetch;
+ const checkMain=async()=>{
+  const ref=await read(fetcher,API+'/git/ref/heads/main',{json:true});
+  assert.ok(ref.ref==='refs/heads/main'&&ref.object?.type==='commit'&&ref.object.sha===commit,'Public main changed');
+ };
+ await checkMain();
+ const info=await read(fetcher,API+'/commits/'+commit,{json:true});
+ assert.equal(info.sha,commit);assert.deepEqual(info.parents?.map(p=>p.sha),[baseline]);
+ assert.ok(Array.isArray(info.files)&&info.files.length===m.changes.length,'Unexpected native source diff');
+ const changes=new Map(m.changes.map(f=>[f.path,f])),seen=new Set();
+ for(const f of info.files){
+  const c=changes.get(f.filename);
+  assert.ok(c&&!seen.has(f.filename)&&f.status===(c.beforeSha256===null?'added':'modified'),'Unexpected native changed file');
+  seen.add(f.filename);
+ }
+ const nonce=randomUUID(),live=p=>SITE+p+'?naxx-verify='+nonce;
+ // No source contents or credential-bearing native data in receipts.
+ for(const d of m.priorNativeDependencies)assert.equal(sha(await read(fetcher,RAW+baseline+'/'+d.path)),d.sha256,'Original native dependency differs');
+ for(const f of m.changes){
+  const old=await read(fetcher,RAW+baseline+'/'+f.path,{missing:f.beforeSha256===null});
+  if(f.beforeSha256===null)assert.equal(old,null,'Native addition already existed');
+  else assert.equal(sha(old),f.beforeSha256,'Original native asset differs');
+ }
+ for(const f of [...m.inventory,...m.nativeDependencies]){
+  assert.equal(sha(await read(fetcher,RAW+commit+'/'+f.path)),f.sha256,'Committed native synchronization asset differs');
+  assert.equal(sha(await read(fetcher,live(f.path))),f.sha256,'Live native synchronization asset differs');
+ }
+ await checkMain();assert.deepEqual(journal.read(expectedHead),snapshot,'Journal changed during verification');
+ const evidence={deploymentCommit:commit,parents:gitEvidence.parents,manifestSha256:review.manifestSha256,changedFiles:gitEvidence.changedFiles,observedFiles:gitEvidence.observedFiles,checkedDependencies:gitEvidence.checkedDependencies};
+ const record={operation:'native-source-sync',engine:{...NATIVE},review:{manifest:m,manifestSha256:review.manifestSha256},assetApproval:request.input.assetApproval,receipt:evidence};
+ return {record,evidence,canPublish:false,canAnnounce:false,canAppend:false};
+}
+module.exports={API,RAW,SITE,verifyUsing,verifyModularTransition,verifyModularPublication,verifyNativeSync};
