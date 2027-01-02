@@ -4,6 +4,7 @@
 const assert=require('node:assert/strict'),{isDeepStrictEqual:eq}=require('node:util'),{createHash}=require('node:crypto');
 const {parseEmbedded,buildSlimPublicShell}=require('./slim-public-shell.cjs');
 const {inventory}=require('../naxx-patch-manager/modular-publication-review.cjs');
+const routes=require('../../assets/naxx-easy-save-routes.js');
 const HTML=['site-content.html','patches/content.html','change-notes/content.html'];
 const NOTES=['patches/update-1.0.6.8.4.json','change-notes/update-1.0.6.8.4.json'];
 const PATHS=[...HTML,...NOTES],LOADER='patch-notes/index.html',PATCH='patches/content.html';
@@ -56,6 +57,20 @@ function planNativeSourceSync({sourceCommit,expectedSourceCommit,baseFiles,updat
   const fields=inspectNative(old.text,f.text),afterSha256=sha(f.text);
   nativeChanges.push({path:f.path,beforeSha256:old.sha256,afterSha256,fields});
   files.push({path:f.path,text:f.text,candidateSha256:afterSha256});
+ }
+ // Validate the exact existing Easy Save ownership and mirror rules, not
+ // merely a caller-supplied list of modified HTML files. Initial scope is
+ // native main-page data; patch/optional edits and guide markup are separate.
+ const main=updates.find(f=>f.path===HTML[0]);
+ safe(main,'Native synchronization must originate from the main Admin route');
+ let planned;
+ try{
+  planned=routes.plan({route:'main',files:Object.fromEntries([...base].map(([p,f])=>[p,f.text])),before:parse(base.get(HTML[0]).text).data,after:parse(main.text).data});
+ }catch{throw Error('Native Easy Save ownership or mirror validation failed');}
+ safe(planned.files.length===updates.length,'Native update does not include every required mirror');
+ for(const f of planned.files){
+  const actual=updates.find(x=>x.path===f.path);
+  safe(actual&&HTML.includes(f.path)&&eq(parse(actual.text).data,parse(f.text).data),'Native update differs from Easy Save source ownership plan');
  }
  const next=new Map(before),derivedChanges=[];
  function add(path,bytes){
