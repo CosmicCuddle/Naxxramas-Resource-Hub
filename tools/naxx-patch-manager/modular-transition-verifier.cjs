@@ -117,9 +117,21 @@ async function verifyNativeSync({journalRoot,expectedHead,legacyRoot,modularRoot
  assert.ok(exact(request.input,['deploymentCommit','assetApproval'])&&hex(request.input.deploymentCommit,40),'Invalid native deployment request');
  const review=prepareNativeSync({journalHead:expectedHead,sourceCommit:snapshot.baseline.sourceCommit,updates:request.updates},snapshot.history,legacyRoot,modularRoot,nativeRoot);
  approved(review,request.input.assetApproval);
- const m=review.manifest,commit=request.input.deploymentCommit,baseline=m.sourceCommit;
- const gitEvidence=verifyNativeCommit(verifyModularCheckout(modularRoot),review,commit);
- const fetcher=globalThis.fetch;
+ const gitEvidence=verifyNativeCommit(verifyModularCheckout(modularRoot),review,request.input.deploymentCommit);
+ const result=await verifyNativeUsing(review,request.input,gitEvidence,globalThis.fetch);
+ assert.deepEqual(journal.read(expectedHead),snapshot,'Journal changed during verification');
+ const record={operation:'native-source-sync',engine:{...NATIVE},review:{manifest:review.manifest,manifestSha256:review.manifestSha256},assetApproval:request.input.assetApproval,receipt:result.evidence};
+ return {record,...result};
+}
+// Offline transport seam for tests. It never confers publication authority.
+async function verifyNativeUsing(review,input,gitEvidence,fetcher){
+ assert.ok(exact(input,['deploymentCommit','assetApproval'])&&hex(input.deploymentCommit,40),'Invalid native deployment request');
+ approved(review,input.assetApproval);
+ const m=review.manifest,commit=input.deploymentCommit,baseline=m.sourceCommit;
+ assert.ok(m.operation==='native-source-sync'&&m.engine?.version===4&&hex(baseline,40)&&commit!==baseline&&m.beforeArchiveSha256===m.afterArchiveSha256&&hex(m.beforeArchiveSha256,64),'Invalid native synchronization review');
+ const map=inventory(m.inventory);
+ assert.ok(Array.isArray(m.changes)&&m.changes.length>0&&m.changes.length<=100,'Unexpected native change scope');
+ assert.deepEqual(gitEvidence,{parents:[baseline],changedFiles:m.changes,observedFiles:m.inventory,checkedDependencies:m.nativeDependencies},'Native Git evidence differs from review');
  const checkMain=async()=>{
   const ref=await read(fetcher,API+'/git/ref/heads/main',{json:true});
   assert.ok(ref.ref==='refs/heads/main'&&ref.object?.type==='commit'&&ref.object.sha===commit,'Public main changed');
@@ -142,13 +154,15 @@ async function verifyNativeSync({journalRoot,expectedHead,legacyRoot,modularRoot
   if(f.beforeSha256===null)assert.equal(old,null,'Native addition already existed');
   else assert.equal(sha(old),f.beforeSha256,'Original native asset differs');
  }
+ for(const f of m.inventory){
+  if(!changes.has(f.path))assert.equal(sha(await read(fetcher,RAW+baseline+'/'+f.path)),f.sha256,'Original retained native asset differs');
+ }
  for(const f of [...m.inventory,...m.nativeDependencies]){
   assert.equal(sha(await read(fetcher,RAW+commit+'/'+f.path)),f.sha256,'Committed native synchronization asset differs');
   assert.equal(sha(await read(fetcher,live(f.path))),f.sha256,'Live native synchronization asset differs');
  }
- await checkMain();assert.deepEqual(journal.read(expectedHead),snapshot,'Journal changed during verification');
+ await checkMain();
  const evidence={deploymentCommit:commit,parents:gitEvidence.parents,manifestSha256:review.manifestSha256,changedFiles:gitEvidence.changedFiles,observedFiles:gitEvidence.observedFiles,checkedDependencies:gitEvidence.checkedDependencies};
- const record={operation:'native-source-sync',engine:{...NATIVE},review:{manifest:m,manifestSha256:review.manifestSha256},assetApproval:request.input.assetApproval,receipt:evidence};
- return {record,evidence,canPublish:false,canAnnounce:false,canAppend:false};
+ return {evidence,canPublish:false,canAnnounce:false,canAppend:false};
 }
-module.exports={API,RAW,SITE,verifyUsing,verifyModularTransition,verifyModularPublication,verifyNativeSync};
+module.exports={API,RAW,SITE,verifyUsing,verifyModularTransition,verifyModularPublication,verifyNativeSync,verifyNativeUsing};
