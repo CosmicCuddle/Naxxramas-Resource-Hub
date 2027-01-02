@@ -1,0 +1,47 @@
+name: Website Easy Save ZIP review and verification validation
+on:
+  push:
+    branches: [dev/website-native-zip-review]
+    paths:
+      - 'tools/website-revamp/execute-approved-native-zip-validation.json'
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/dev/website-native-zip-review' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check single approved validation marker
+        shell: bash
+        run: |
+          node -e "const a=require('node:assert/strict'),f=require('node:fs');a.deepEqual(JSON.parse(f.readFileSync('tools/website-revamp/execute-approved-native-zip-validation.json','utf8')),{approval:'one-owner-approved-native-zip-validation',nativeEngine:'7fca641cf250d2274d7e095f292925ee224d7426',baseline:'15b45dfda621867f72aa2709abee367f5de9ce15'})"
+      - name: Fetch exact replay engines and public archive inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/CosmicCuddle/Naxxramas-Resource-Hub.git 3bf068aecd0cc3f2cede467697abd62ab0ef975a 98c34f38a51a7dea37bd082fc4a95e457870e4f4 c898f0f9a057f492608ad6d2d0b24cb2e8c6497b b7343b63476e882612a4e092c4208e90ebc94748 b07a9e2405d2a8af7041db07164b9a3c1eb01ea4 15b45dfda621867f72aa2709abee367f5de9ce15 7fca641cf250d2274d7e095f292925ee224d7426
+          git worktree add --detach "$RUNNER_TEMP/naxx-pinned-v1" 3bf068aecd0cc3f2cede467697abd62ab0ef975a
+          git worktree add --detach "$RUNNER_TEMP/naxx-pinned-v3" b7343b63476e882612a4e092c4208e90ebc94748
+          git worktree add --detach "$RUNNER_TEMP/naxx-pinned-v4" 7fca641cf250d2274d7e095f292925ee224d7426
+          node -e "const fs=require('node:fs'),p=require('node:path');for(const [k,d] of [['NAXX_PINNED_REPLAY_ROOT','naxx-pinned-v1'],['NAXX_PINNED_MODULAR_ROOT','naxx-pinned-v3'],['NAXX_PINNED_NATIVE_ROOT','naxx-pinned-v4']])fs.appendFileSync(process.env.GITHUB_ENV,k+'='+fs.realpathSync(p.join(process.env.RUNNER_TEMP,d))+'\\n')"
+      - name: Easy Save ZIP intake, verification and end-to-end journal recovery
+        shell: bash
+        run: |
+          node --test --test-concurrency=1 \
+            tools/website-revamp/native-zip-intake.test.cjs \
+            tools/naxx-patch-manager/modular-transition-verifier.test.cjs \
+            tools/naxx-patch-manager/native-sync-verifier.test.cjs \
+            tools/naxx-patch-manager/native-sync.integration.cjs
