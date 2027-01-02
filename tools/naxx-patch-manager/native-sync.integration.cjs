@@ -7,12 +7,14 @@ const {MODULAR,verifyModularCheckout,cleanEnv}=require('./modular-engine-registr
 const {NATIVE,verifyNativeCheckout,verifyNativeCommit}=require('./native-sync-replay.cjs');
 const {prepareTransition,prepareNativeSync,preparePublication,listTargets,publicationBaseline}=require('./modular-publication-replay.cjs');
 const {createJournal,openJournal,genesis,materializeSnapshot}=require('./publication-journal.cjs');
+const {reviewZip}=require('./native-zip-review.cjs');
+const {archive}=require('../../assets/naxx-easy-save-zip.js');
 const approval=c=>({manifestSha256:c.manifestSha256,ownerReference:'Synthetic only',confirmed:true});
 // A receipt crosses a JSON transport boundary: its arrays must not alias
 // the approved review. structuredClone preserves alias relationships.
 const receipt=(c,commit)=>JSON.parse(JSON.stringify({deploymentCommit:commit,parents:[c.manifest.sourceCommit],manifestSha256:c.manifestSha256,changedFiles:c.manifest.changes,observedFiles:c.manifest.inventory,checkedDependencies:c.manifest.nativeDependencies}));
 const sha=b=>createHash('sha256').update(b).digest('hex');
-test('native sync preserves accepted archive history, replays exact source and supports subsequent quiet edit',()=>{
+test('Easy Save ZIP to native synchronization, later quiet edit and recovery',async()=>{
  const legacy=verifyLegacyCheckout(process.env.NAXX_PINNED_REPLAY_ROOT),modular=verifyModularCheckout(process.env.NAXX_PINNED_MODULAR_ROOT),native=verifyNativeCheckout(process.env.NAXX_PINNED_NATIVE_ROOT);
  const old=require(path.join(legacy,'tools/naxx-patch-manager/release-history.cjs')),routes=require(path.join(native,'assets/naxx-easy-save-routes.js'));
  const dir=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'naxx-native-sync-'));
@@ -50,7 +52,18 @@ test('native sync preserves accepted archive history, replays exact source and s
    updates=routes.plan({route:'main',files,before,after}).files.map(f=>({...f,beforeSha256:sha(files[f.path])}));
   }catch{throw Error('Actual native baseline cannot produce a shared-title Easy Save fixture');}
   assert.equal(updates.length,3);
-  const review=prepareNativeSync({journalHead:migrated.head,sourceCommit:migratedCommit,updates},migrated.history,legacy,modular,native);
+  const direct=prepareNativeSync({journalHead:migrated.head,sourceCommit:migratedCommit,updates},migrated.history,legacy,modular,native);
+  const baseFiles=Object.fromEntries(updates.map(f=>[f.path,{gitBlob:str(['rev-parse',migratedCommit+':'+f.path])}]));
+  const entries=routes.packageEntries({files:updates},{repository:'CosmicCuddle/Naxxramas-Resource-Hub',branch:'main',baseCommit:migratedCommit,baseFiles});
+  const zipBytes=Buffer.from(await (await archive(entries)).arrayBuffer());
+  const intake={zipBytes,journalRoot,expectedHead:migrated.head,expectedManifest:oldSnapshot.manifestSha256,expectedSourceCommit:migratedCommit,...options};
+  assert.throws(()=>reviewZip({...intake,expectedManifest:'0'.repeat(64)}),/trusted manifest/);
+  assert.throws(()=>reviewZip({...intake,expectedSourceCommit:predecessor}),/no longer current/);
+  const prepared=reviewZip(intake),review=prepared.review;
+  assert.equal(prepared.zipSha256,sha(zipBytes));assert.equal(prepared.canPublish,false);
+  assert.equal(review.manifestSha256,direct.manifestSha256);
+  assert.deepEqual(review.manifest,direct.manifest);
+  assert.deepEqual(journal.exportSnapshot(migrated.head),oldSnapshot,'ZIP review must preserve journal bytes');
   assert.equal(review.manifest.nativeChanges.length,3);assert.equal(review.manifest.derivedChanges.length,2);
   assert.equal(review.manifest.beforeArchiveSha256,review.manifest.afterArchiveSha256);
   assert.equal(review.manifest.announcement,'suppressed-infrastructure');
