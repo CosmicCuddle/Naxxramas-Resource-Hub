@@ -246,3 +246,18 @@ body.runeforged-steel-ui #unified-patch-preview .unified-heading-index > a {
 #unified-patch-preview .unified-heading-index::-webkit-scrollbar {width:8px}
 #unified-patch-preview .unified-heading-index::-webkit-scrollbar-track {background:#17130f;border-left:1px solid #2f2921}
 #unified-patch-preview .unified-heading-index::-webkit-scrollbar-thumb {background:linear-gradient(180deg,#9a7738,#654c27);border:2px solid #17130f;border-radius:8px}
+
+/* Additions only; keep the accepted Runeforged Steel stylesheet intact. */
+#unified-patch-preview #patch-filter-groups{grid-template-columns:repeat(2,minmax(0,1fr))}
+#unified-patch-preview .unified-filter-group{min-width:0;margin:0;padding:10px;border:1px solid #40372d;border-radius:3px}
+#unified-patch-preview .unified-filter-group legend{padding:0 4px;color:#eacb8a;font-weight:700}
+#unified-patch-preview .unified-filter-options{display:grid;gap:2px;max-height:220px;overflow-y:auto;scrollbar-color:#806437 #17130f}
+#unified-patch-preview .unified-filter-options label{display:flex;align-items:center;gap:8px;min-height:36px;margin:0;cursor:pointer;font-size:13px;overflow-wrap:anywhere}
+#unified-patch-preview .unified-filter-options input[type="checkbox"]{appearance:auto;width:18px;height:18px;min-width:18px;margin:0;accent-color:#d6a84b;padding:0}
+#unified-patch-preview .unified-release-slot{margin:0 0 12px;padding:14px;background:#181511;border:1px solid #40372d;border-radius:3px}
+#unified-patch-preview .unified-release-slot p:empty{display:none}
+#unified-patch-preview button:focus-visible{outline:2px solid #d6a84b;outline-offset:2px}
+@media(max-width:760px){
+ #unified-patch-preview #patch-filter-groups{grid-template-columns:minmax(0,1fr)}
+ #unified-patch-preview .unified-filter-options label{min-height:44px}
+}
