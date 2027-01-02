@@ -60,7 +60,7 @@ async function main(){let stage='environment',temp;try{
   git(['update-index','--add','--cacheinfo','100644,'+id+','+f.path],undefined,root,indexEnv);
  }
  const tree=str(['write-tree'],undefined,root,indexEnv);
- const commit=str(['-c','user.name=CosmicCuddle','-c','user.email=cosmiccuddle@users.noreply.github.com','-c','commit.gpgsign=false','commit-tree',tree,'-p',source],Buffer.from('Prepare verified modular website trial\n'));
+ const commit=str(['-c','user.name=NAXX website maintenance','-c','user.email=naxx-website@users.noreply.github.com','-c','commit.gpgsign=false','commit-tree',tree,'-p',source],Buffer.from('Prepare verified modular website trial\n'));
  assert.equal(str(['rev-parse',commit+'^']),source);
  const diff=str(['diff','--name-status','--no-renames',source,commit]).split('\n').filter(Boolean).sort();
  const wanted=inventory.files.map(f=>(f.beforeSha256===null?'A':'M')+'\t'+f.path).sort();
