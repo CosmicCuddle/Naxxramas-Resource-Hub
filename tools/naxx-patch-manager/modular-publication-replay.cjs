@@ -6,6 +6,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
 const {execFileSync}=require('node:child_process'),{createHash}=require('node:crypto');
 const {MODULAR,verifyModularCheckout,cleanEnv}=require('./modular-engine-registry.cjs');
 const {LEGACY,verifyLegacyCheckout,replayLegacyState}=require('./replay-engine-registry.cjs');
+const {NATIVE,prepareNativeReview,replayNativeReview}=require('./native-sync-replay.cjs');
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
@@ -80,7 +81,7 @@ function build(ctx,s,operation,draft,review){
  const manifest={format:1,operation,announcement:operation==='edit'?'suppressed-edit':'requires-separate-approval',sourceCommit:s.legacy.sourceCommit,engine:{...MODULAR},beforeArchiveSha256,afterArchiveSha256,legacyManifestSha256:result.manifestSha256,nativeDependencies:s.dependencies,...plan};
  return {candidate:reviewOnly(manifest,candidate.files),next:parseLegacy(ctx.legacy,projection,originals,s.legacy.sourceCommit,true)};
 }
-function replay(history,legacyRoot,modularRoot){
+function replay(history,legacyRoot,modularRoot,nativeRoot){
  assert.ok(Array.isArray(history)&&history.length<=100,'Invalid modular publication history');
  const ctx=roots(legacyRoot,modularRoot);
  const first=history.findIndex(e=>e?.operation==='source-transition'||Object.hasOwn(e||{},'engine'));
@@ -95,6 +96,15 @@ function replay(history,legacyRoot,modularRoot){
  commits.add(transition.receipt.deploymentCommit);
  let s={legacy:parseLegacy(ctx.legacy,state.projection,state.publicAssets,transition.receipt.deploymentCommit,state.searchRepaired),native,inventory:candidate.manifest.inventory,dependencies:candidate.manifest.nativeDependencies,transitioned:true,editIds:new Set(prefix.filter(e=>e.operation==='edit').map(e=>e.draft.editId))};
  for(const e of history.slice(first+1)){
+  if(e?.operation==='native-source-sync'){
+   assert.ok(exact(e,['operation','engine','review','assetApproval','receipt']),'Invalid native sync record');
+   assert.deepEqual(e.engine,NATIVE,'Unknown native synchronization engine');
+   const next=replayNativeReview(ctx,s,e,nativeRoot);
+   verifyReceipt(next.review,e.assetApproval,e.receipt,commits);
+   commits.add(e.receipt.deploymentCommit);
+   s={...s,native:next.native,inventory:next.inventory,dependencies:next.dependencies,legacy:{...s.legacy,sourceCommit:e.receipt.deploymentCommit}};
+   continue;
+  }
   assert.ok(exact(e,['operation','engine','draft','review','assetApproval','receipt']),'Invalid modular publication record');
   assert.deepEqual(e.engine,MODULAR,'Unknown modular generation revision');
   const built=build(ctx,s,e.operation,e.draft,e.review);
@@ -105,16 +115,20 @@ function replay(history,legacyRoot,modularRoot){
  }
  return {ctx,s};
 }
-function publicationBaseline(history,legacyRoot,modularRoot){
- const {s}=replay(history,legacyRoot,modularRoot);
+function publicationBaseline(history,legacyRoot,modularRoot,nativeRoot){
+ const {s}=replay(history,legacyRoot,modularRoot,nativeRoot);
  return {sourceCommit:s.legacy.sourceCommit,publishedVersions:s.legacy.original.releases.map(r=>r.version)};
 }
-function preparePublication(operation,draft,review,history,legacyRoot,modularRoot){
- const {ctx,s}=replay(history,legacyRoot,modularRoot);
+function preparePublication(operation,draft,review,history,legacyRoot,modularRoot,nativeRoot){
+ const {ctx,s}=replay(history,legacyRoot,modularRoot,nativeRoot);
  return build(ctx,s,operation,draft,review).candidate;
 }
-function listTargets(releaseId,history,legacyRoot,modularRoot){
- const {ctx,s}=replay(history,legacyRoot,modularRoot);
+function listTargets(releaseId,history,legacyRoot,modularRoot,nativeRoot){
+ const {ctx,s}=replay(history,legacyRoot,modularRoot,nativeRoot);
  return ctx.legacy.editableTargets(s.legacy,releaseId);
 }
-module.exports={prepareTransition,publicationBaseline,preparePublication,listTargets};
+function prepareNativeSync(input,history,legacyRoot,modularRoot,nativeRoot){
+ const {ctx,s}=replay(history,legacyRoot,modularRoot,nativeRoot);
+ return prepareNativeReview(ctx,s,input,nativeRoot);
+}
+module.exports={prepareTransition,publicationBaseline,preparePublication,listTargets,prepareNativeSync};
