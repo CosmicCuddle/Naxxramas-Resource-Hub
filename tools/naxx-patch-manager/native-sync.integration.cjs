@@ -8,7 +8,9 @@ const {NATIVE,verifyNativeCheckout,verifyNativeCommit}=require('./native-sync-re
 const {prepareTransition,prepareNativeSync,preparePublication,listTargets,publicationBaseline}=require('./modular-publication-replay.cjs');
 const {createJournal,openJournal,genesis,materializeSnapshot}=require('./publication-journal.cjs');
 const approval=c=>({manifestSha256:c.manifestSha256,ownerReference:'Synthetic only',confirmed:true});
-const receipt=(c,commit)=>({deploymentCommit:commit,parents:[c.manifest.sourceCommit],manifestSha256:c.manifestSha256,changedFiles:c.manifest.changes,observedFiles:c.manifest.inventory,checkedDependencies:c.manifest.nativeDependencies});
+// A receipt crosses a JSON transport boundary: its arrays must not alias
+// the approved review. structuredClone preserves alias relationships.
+const receipt=(c,commit)=>JSON.parse(JSON.stringify({deploymentCommit:commit,parents:[c.manifest.sourceCommit],manifestSha256:c.manifestSha256,changedFiles:c.manifest.changes,observedFiles:c.manifest.inventory,checkedDependencies:c.manifest.nativeDependencies}));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 test('native sync preserves accepted archive history, replays exact source and supports subsequent quiet edit',()=>{
  const legacy=verifyLegacyCheckout(process.env.NAXX_PINNED_REPLAY_ROOT),modular=verifyModularCheckout(process.env.NAXX_PINNED_MODULAR_ROOT),native=verifyNativeCheckout(process.env.NAXX_PINNED_NATIVE_ROOT);
@@ -61,8 +63,15 @@ test('native sync preserves accepted archive history, replays exact source and s
   assert.throws(()=>journal.appendPublication(migrated.head,record),/dedicated source transition event/);
   const unrelated=make(migratedCommit,[...review.files,{path:'unreviewed-test.txt',text:'unreviewed'}],'Synthetic unrelated change');
   assert.throws(()=>verifyNativeCommit(modular,review,unrelated),/tree diff/);
-  const bad=structuredClone(record);bad.receipt.observedFiles[0].sha256='0'.repeat(64);
-  assert.throws(()=>journal.appendNativeSync(migrated.head,bad),/inventory differs/);
+  const beforeRefusal=journal.exportSnapshot(migrated.head);
+ const bad=structuredClone(record);bad.receipt.observedFiles[0].sha256='0'.repeat(64);
+ // Prove this is a receipt-only mutation and reaches the intended guard.
+ assert.equal(sha(JSON.stringify(bad.review.manifest)),review.manifestSha256);
+ assert.throws(()=>journal.appendNativeSync(migrated.head,bad),/inventory differs/);
+ const badReview=structuredClone(record);badReview.review.manifest.inventory[0].sha256='0'.repeat(64);
+ assert.deepEqual(badReview.receipt,record.receipt);
+ assert.throws(()=>journal.appendNativeSync(migrated.head,badReview),/Native synchronization manifest differs from replay/);
+ assert.deepEqual(journal.exportSnapshot(migrated.head),beforeRefusal,'Rejected records must not change the journal');
   const synced=journal.appendNativeSync(migrated.head,record);
   assert.equal(synced.sequence,3);assert.equal(synced.ledger.length,0);
   assert.equal(synced.baseline.sourceCommit,syncCommit);assert.deepEqual(synced.baseline.publishedVersions,migrated.baseline.publishedVersions);
