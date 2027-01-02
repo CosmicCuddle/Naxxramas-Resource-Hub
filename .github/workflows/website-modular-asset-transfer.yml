@@ -1,0 +1,63 @@
+name: NAXX verified modular website asset transfer
+on:
+  push:
+    branches: [dev/website-modular-asset-transfer]
+    paths:
+      - 'tools/website-revamp/execute-approved-modular-transfer.json'
+permissions:
+  contents: write
+concurrency:
+  group: naxx-modular-asset-transfer
+  cancel-in-progress: false
+jobs:
+  transfer:
+    if: github.repository == 'CosmicCuddle/Naxxramas-Resource-Hub' && github.ref == 'refs/heads/dev/website-modular-asset-transfer' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch exact public baseline and renderer
+        run: |
+          set -eu
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/CosmicCuddle/Naxxramas-Resource-Hub.git b07a9e2405d2a8af7041db07164b9a3c1eb01ea4 b7343b63476e882612a4e092c4208e90ebc94748
+          git worktree add --detach "$RUNNER_TEMP/naxx-transfer-engine" b7343b63476e882612a4e092c4208e90ebc94748
+      - name: Check current main, rollback and trial ref absence
+        run: |
+          set -eu
+          test "$(git ls-remote --refs origin refs/heads/main | cut -f1)" = b07a9e2405d2a8af7041db07164b9a3c1eb01ea4
+          test "$(git ls-remote --refs origin refs/heads/rollback/website-modular-trial-2027-01-02 | cut -f1)" = b07a9e2405d2a8af7041db07164b9a3c1eb01ea4
+          test -z "$(git ls-remote --refs origin refs/heads/trial/website-modular-2027-01-02)"
+      - name: Verify all 88 approved files and live baseline and build trial tree
+        run: node tools/website-revamp/prepare-modular-transfer.cjs
+      - name: Retain only the verified trial branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -eu
+          test "$GITHUB_REPOSITORY" = CosmicCuddle/Naxxramas-Resource-Hub
+          test "$GITHUB_REF" = refs/heads/dev/website-modular-asset-transfer
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          commit="$(cat "$RUNNER_TEMP/naxx-modular-transfer-commit")"
+          test "$(git rev-parse "$commit^")" = b07a9e2405d2a8af7041db07164b9a3c1eb01ea4
+          test "$(git ls-remote --refs origin refs/heads/main | cut -f1)" = b07a9e2405d2a8af7041db07164b9a3c1eb01ea4
+          test "$(git ls-remote --refs origin refs/heads/rollback/website-modular-trial-2027-01-02 | cut -f1)" = b07a9e2405d2a8af7041db07164b9a3c1eb01ea4
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          test "$(git ls-remote --refs origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          test -z "$(git ls-remote --refs origin refs/heads/trial/website-modular-2027-01-02)"
+          git -c push.followTags=false push --porcelain origin "$commit:refs/heads/trial/website-modular-2027-01-02"
+          test "$(git ls-remote --refs origin refs/heads/trial/website-modular-2027-01-02 | cut -f1)" = "$commit"
+          test "$(git ls-remote --refs origin refs/heads/main | cut -f1)" = b07a9e2405d2a8af7041db07164b9a3c1eb01ea4
+          test "$(git ls-remote --refs origin refs/heads/rollback/website-modular-trial-2027-01-02 | cut -f1)" = b07a9e2405d2a8af7041db07164b9a3c1eb01ea4
+          unset GH_TOKEN auth GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_0 GIT_CONFIG_COUNT
+          echo "NAXX_MODULAR_TRIAL_TRANSFER_PASS"
